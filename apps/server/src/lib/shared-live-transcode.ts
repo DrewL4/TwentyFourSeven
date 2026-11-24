@@ -25,6 +25,8 @@ export type SharedLiveViewer = {
   passthrough: PassThrough;
   /** Waiting for one `drain` — at most one listener per viewer. */
   awaitingDrain?: boolean;
+  /** When this viewer first went over the lag cap (cleared once it catches up). */
+  laggingSince?: number | null;
 };
 
 function envNumber(name: string, fallback: number): number {
@@ -43,6 +45,14 @@ function envNumber(name: string, fallback: number): number {
  */
 export function liveMaxViewerLagBytes(): number {
   return Math.round(envNumber("TFS_LIVE_MAX_VIEWER_LAG_MB", 12) * 1024 * 1024);
+}
+
+/**
+ * A viewer over the lag cap is only dropped after staying there this long.
+ * One slow read (Wi-Fi blip, player GC) must not cut a healthy TV loose.
+ */
+export function liveSlowViewerGraceMs(): number {
+  return envNumber("TFS_LIVE_SLOW_VIEWER_GRACE_MS", 8_000);
 }
 
 /** FFmpeg paused because every viewer is stalled: give up after this long. */
@@ -349,6 +359,7 @@ export class SharedLiveTranscodePool {
       return;
     }
     const maxLag = liveMaxViewerLagBytes();
+    const slowGraceMs = liveSlowViewerGraceMs();
 
     const resumeIfAnyReady = () => {
       if (hub.ffmpeg !== child || !stdout.isPaused()) {
@@ -370,10 +381,17 @@ export class SharedLiveTranscodePool {
       for (const viewer of viewers) {
         const pass = viewer.passthrough;
         if (pass.writableLength > maxLag) {
-          // Too far behind the live edge: drop it so its backlog is freed.
-          // The route's close handler releases the session.
-          pass.destroy();
-          continue;
+          // Too far behind the live edge for a sustained time (or far past the
+          // cap): drop it so its backlog is freed. The route's close handler
+          // releases the session.
+          const now = Date.now();
+          viewer.laggingSince ??= now;
+          if (now - viewer.laggingSince >= slowGraceMs || pass.writableLength > maxLag * 4) {
+            pass.destroy();
+            continue;
+          }
+        } else if (viewer.laggingSince != null) {
+          viewer.laggingSince = null;
         }
         let ok = true;
         try {

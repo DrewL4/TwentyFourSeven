@@ -61,11 +61,15 @@ function outputTsOffsetArgs(seconds: number | null | undefined): string[] {
   return ["-output_ts_offset", seconds.toFixed(3)];
 }
 
+/** Seconds FFmpeg may read ahead of 1x when a live/catchup output starts. */
+export const LIVE_READRATE_INITIAL_BURST_SECONDS = 3;
+
 /** Pace live input at 1x so one encoder never races ahead of its viewers. */
 function pushLiveReadrate(args: string[], initialBurst: boolean): void {
   args.push("-readrate", "1");
   if (initialBurst) {
-    args.push("-readrate_initial_burst", "2");
+    // 3 s ahead at start so players build a small cushion, then 1x.
+    args.push("-readrate_initial_burst", String(LIVE_READRATE_INITIAL_BURST_SECONDS));
   }
 }
 
@@ -205,10 +209,12 @@ export function buildCopyFfmpegArgs(
     "-ss",
     `${seekSeconds}`,
     ...pacing,
+    // Pass-through needs the real stream parameters (SPS/PPS, audio layout):
+    // a too-short probe makes the remux fail and fall back to a transcode.
     "-probesize",
-    "131072",
+    "524288",
     "-analyzeduration",
-    "200000",
+    "500000",
     "-fflags",
     "+genpts+discardcorrupt+nobuffer+fastseek",
     "-flags",

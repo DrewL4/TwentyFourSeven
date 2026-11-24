@@ -116,10 +116,10 @@ describe("nvenc live args", () => {
     assert.equal(args.includes("libx264"), false);
     assert.equal(args.includes("-crf"), false);
     assert.equal(args[args.indexOf("-readrate") + 1], "1");
-    assert.equal(args[args.indexOf("-readrate_initial_burst") + 1], "2");
+    assert.equal(args[args.indexOf("-readrate_initial_burst") + 1], "3");
     assert.ok(args.indexOf("-readrate") < args.indexOf("-i"));
-    assert.equal(args[args.indexOf("-probesize") + 1], "131072");
-    assert.equal(args[args.indexOf("-analyzeduration") + 1], "200000");
+    assert.equal(args[args.indexOf("-probesize") + 1], "524288");
+    assert.equal(args[args.indexOf("-analyzeduration") + 1], "500000");
     assert.equal(args[args.indexOf("-max_interleave_delta") + 1], "0");
     assert.equal(args[args.indexOf("-ss") + 1], "42");
     assert.ok(args.includes("+genpts+discardcorrupt+nobuffer+fastseek"));
@@ -131,6 +131,13 @@ describe("nvenc live args", () => {
     const live = buildLiveFfmpegArgs("http://plex/file", 5, unraidSettings, { mode: "hardware" });
     assert.equal(live[live.indexOf("-readrate") + 1], "1");
     assert.ok(live.indexOf("-readrate") < live.indexOf("-i"));
+    // NVENC and CPU transcodes: 1x after a 3 s start burst, both input options.
+    for (const mode of ["hardware", "cpu-decode", "software"] as const) {
+      const a = buildLiveFfmpegArgs("http://plex/file", 5, unraidSettings, { mode });
+      assert.equal(a[a.indexOf("-readrate") + 1], "1", mode);
+      assert.equal(a[a.indexOf("-readrate_initial_burst") + 1], "3", mode);
+      assert.ok(a.indexOf("-readrate_initial_burst") < a.indexOf("-i"), mode);
+    }
     const old = buildLiveFfmpegArgs("http://plex/file", 5, unraidSettings, { mode: "software" }, {
       readrateInitialBurst: false,
     });
@@ -182,5 +189,5 @@ test("FFmpeg without -readrate_initial_burst (5.1) still gets 1x pacing and noth
     assert.equal(args.includes("-readrate_initial_burst"), false);
   }
   const withBurst = buildCopyFfmpegArgs("/movies/a.mkv", 0, { readrateInitialBurst: true });
-  assert.equal(withBurst[withBurst.indexOf("-readrate_initial_burst") + 1], "2");
+  assert.equal(withBurst[withBurst.indexOf("-readrate_initial_burst") + 1], "3");
 });

@@ -34,23 +34,28 @@ export interface StreamSession {
   copyRemux: boolean;
   /** Who is watching (viewer-limit key), when known. */
   viewer?: string | null;
+  /**
+   * True while this session's HTTP response is still open. Set by the video
+   * route for live and catchup alike, so a stream that is being watched is
+   * never treated as stale just because nothing pinged `lastActivity`.
+   */
+  clientOpen?: () => boolean;
 }
 
+/** Client gone this long (and no open HTTP stream): reclaim / don't recover. */
+export const SESSION_STALE_MS = 120_000;
+
 /**
- * Where a respawned FFmpeg must seek so the stream picks up at the live
- * position instead of replaying from where the first spawn started.
- * `seekSeconds` was the schedule position at `seekAnchorMs`; a live stream
- * plays in real time, so the schedule has advanced by the wall-clock time
- * since. Catchup is paced by the viewer (pause/backpressure), so it keeps
- * its recorded seek.
+ * Where a respawned FFmpeg must seek so the stream picks up where the viewer
+ * is instead of replaying from where the first spawn started.
+ * `seekSeconds` was the position at `seekAnchorMs`. Live and catchup are both
+ * read at 1x (-readrate 1), so the position has advanced by the wall-clock
+ * time since: initialSeek + floor((now - startedAt) / 1000).
  */
 export function resumeSeekSeconds(
-  session: Pick<StreamSession, 'seekSeconds' | 'seekAnchorMs' | 'sharedLive'>,
+  session: Pick<StreamSession, 'seekSeconds' | 'seekAnchorMs'>,
   nowMs: number = Date.now(),
 ): number {
-  if (!session.sharedLive) {
-    return session.seekSeconds;
-  }
   const elapsed = Math.max(0, nowMs - session.seekAnchorMs);
   return session.seekSeconds + Math.floor(elapsed / 1000);
 }
@@ -255,6 +260,41 @@ export class StreamMonitorService {
     }
   }
 
+  /** Register the check for "is this session's HTTP stream still open". */
+  setClientProbe(sessionId: string, probe: () => boolean): void {
+    const session = this.sessions.get(sessionId);
+    if (session) {
+      session.clientOpen = probe;
+    }
+  }
+
+  /** The viewer's HTTP stream is still open (live hub viewer or own response). */
+  isClientConnected(sessionId: string): boolean {
+    const session = this.sessions.get(sessionId);
+    if (session?.clientOpen) {
+      try {
+        if (session.clientOpen()) return true;
+      } catch {
+        // treat a failing probe as closed
+      }
+    }
+    return this.hasOpenLiveViewer(sessionId);
+  }
+
+  /**
+   * Stale = no client activity for SESSION_STALE_MS and no open HTTP stream.
+   * An open stream counts as activity (and refreshes `lastActivity`).
+   */
+  isStale(sessionId: string, nowMs: number = Date.now(), timeoutMs: number = SESSION_STALE_MS): boolean {
+    const session = this.sessions.get(sessionId);
+    if (!session) return true;
+    if (this.isClientConnected(sessionId)) {
+      session.lastActivity = new Date(nowMs);
+      return false;
+    }
+    return nowMs - session.lastActivity.getTime() > timeoutMs;
+  }
+
   /**
    * Get session by ID
    */
@@ -325,15 +365,16 @@ export class StreamMonitorService {
       cleaned++;
     }
     for (const [sessionId, session] of this.sessions.entries()) {
+      // An open HTTP stream (live viewer or catchup response) is being
+      // watched: nothing pings lastActivity during playback, so count it here.
+      if (this.isClientConnected(sessionId)) {
+        session.lastActivity = new Date(now);
+        continue;
+      }
       const lastActivityTime = session.lastActivity.getTime();
 
       // Remove if stale (older than timeout)
       if (lastActivityTime < staleThreshold) {
-        // Joiners never get metadata/handoff activity pings. If their HTTP
-        // passthrough is still open they are watching — do not reclaim.
-        if (this.hasOpenLiveViewer(sessionId)) {
-          continue;
-        }
         this.removeSession(sessionId);
         cleaned++;
         continue;

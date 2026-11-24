@@ -205,10 +205,9 @@ export class StreamRecoveryService {
       };
     }
 
-    // Check if session is stale (client disconnected > 2 minutes)
-    const now = Date.now();
-    const lastActivity = session.lastActivity.getTime();
-    if (now - lastActivity > 120000) {
+    // Stale = client gone > 2 minutes. A stream whose HTTP response is still
+    // open is being watched even if nothing refreshed lastActivity.
+    if (streamMonitorService.isStale(sessionId)) {
       return {
         canRecover: false,
         reason: 'Session is stale',
@@ -248,7 +247,14 @@ export class StreamRecoveryService {
   async attemptRecovery(
     sessionId: string,
     error: string,
-    buildFfmpegArgs: (streamUrl: string, seekSeconds: number, options?: { forceSoftware?: boolean; discontinuity?: boolean }) => Promise<string[]>
+    buildFfmpegArgs: (streamUrl: string, seekSeconds: number, options?: { forceSoftware?: boolean; discontinuity?: boolean }) => Promise<string[]>,
+    /**
+     * Where to resume, worked out right before the respawn (after backoff):
+     * live = the schedule position now (rolling to the next program if this
+     * one's window ended), catchup = start seek + time played. Without it,
+     * the session's anchored seek is advanced by wall-clock time.
+     */
+    resolvePosition?: () => Promise<{ streamUrl: string; seekSeconds: number } | null>,
   ): Promise<RecoveryResult> {
     const session = streamMonitorService.getSession(sessionId);
     if (!session) {
@@ -304,8 +310,11 @@ export class StreamRecoveryService {
       const forceSoftware = session.restartedToSoftware || session.recoveryAttempts >= 2;
 
       // Build FFmpeg args
-      const streamUrl = session.streamUrl || '';
-      const seekSeconds = resumeSeekSeconds(session);
+      const position = resolvePosition ? await resolvePosition() : null;
+      const streamUrl = position?.streamUrl || session.streamUrl || '';
+      const seekSeconds = position ? position.seekSeconds : resumeSeekSeconds(session);
+      // Re-anchor so a later respawn advances from here.
+      streamMonitorService.updateSessionMetadata(sessionId, { streamUrl, seekSeconds });
       const ffmpegArgs = await buildFfmpegArgs(streamUrl, seekSeconds, {
         forceSoftware,
         // Replacement encoder is a new MPEG-TS timeline — players need PAT/PMT.

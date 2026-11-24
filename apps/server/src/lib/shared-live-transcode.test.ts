@@ -216,8 +216,44 @@ describe("SharedLiveTranscodePool", () => {
     delete process.env.TFS_LIVE_IDLE_GRACE_MS;
   });
 
+  it("does not drop a viewer for one burst over the lag cap", async () => {
+    process.env.TFS_LIVE_MAX_VIEWER_LAG_MB = "0.25";
+    process.env.TFS_LIVE_SLOW_VIEWER_GRACE_MS = "60000";
+    const fast = new PassThrough({ highWaterMark: 64 * 1024 });
+    const slow = new PassThrough({ highWaterMark: 64 * 1024 });
+    const hub = pool.createHub({
+      channelNumber: 21,
+      ratingKey: "2150",
+      ownerSessionId: "fast",
+      streamUrl: "http://example/stream",
+      seekSeconds: 0,
+      passthrough: fast,
+    });
+    pool.addViewer(hub, "slow", slow);
+    const stdout = new PassThrough();
+    pool.attachFfmpeg(hub, { kill: () => undefined, stdout } as any);
+    fast.resume();
+    // 384 KB > 256 KB cap, but under 4x and well inside the grace window.
+    for (let i = 0; i < 12; i++) {
+      stdout.write(Buffer.alloc(32 * 1024, 0x47));
+      await new Promise((r) => setImmediate(r));
+    }
+    assert.equal(slow.destroyed, false, "a short lag spike keeps the viewer");
+    let got = 0;
+    slow.on("data", (c) => (got += c.length));
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(got, 12 * 32 * 1024, "it catches up with every byte");
+    stdout.write(Buffer.alloc(1024, 0x47));
+    await new Promise((r) => setImmediate(r));
+    assert.equal(hub.viewers.get("slow")?.laggingSince ?? null, null, "lag timer cleared after catching up");
+    pool.dissolveHub(hub, { killFfmpeg: false });
+    delete process.env.TFS_LIVE_MAX_VIEWER_LAG_MB;
+    delete process.env.TFS_LIVE_SLOW_VIEWER_GRACE_MS;
+  });
+
   it("keeps serving a fast viewer while a stalled one is capped and dropped", async () => {
     process.env.TFS_LIVE_MAX_VIEWER_LAG_MB = "0.25";
+    process.env.TFS_LIVE_SLOW_VIEWER_GRACE_MS = "0";
     const fast = new PassThrough({ highWaterMark: 64 * 1024 });
     const stalled = new PassThrough({ highWaterMark: 64 * 1024 });
     const hub = pool.createHub({
@@ -248,6 +284,7 @@ describe("SharedLiveTranscodePool", () => {
     assert.equal(stdout.isPaused(), false);
     pool.dissolveHub(hub, { killFfmpeg: false });
     delete process.env.TFS_LIVE_MAX_VIEWER_LAG_MB;
+    delete process.env.TFS_LIVE_SLOW_VIEWER_GRACE_MS;
   });
 
   it("pauses FFmpeg only when every viewer is backpressured", async () => {

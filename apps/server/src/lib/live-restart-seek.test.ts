@@ -20,9 +20,34 @@ describe("live respawn resumes at the live position", () => {
     assert.equal(resumeSeekSeconds(base, 1_000_000 - 5_000), 100);
   });
 
-  it("leaves catchup (viewer-paced) seeks alone", () => {
+  it("advances a catchup seek too (it is read at 1x, so 60 s played = 60 s on)", () => {
     const base = { seekSeconds: 100, seekAnchorMs: 1_000_000, sharedLive: false };
-    assert.equal(resumeSeekSeconds(base, 1_000_000 + 60_000), 100);
+    assert.equal(resumeSeekSeconds(base, 1_000_000 + 60_000), 160);
+  });
+
+  it("recovery seeks where the route says the viewer is now, and re-anchors there", async () => {
+    const id = streamMonitorService.createSession(79, { ratingKey: "rk-c" }, undefined, {
+      sharedLive: true,
+    });
+    streamMonitorService.updateSessionMetadata(id, { streamUrl: "http://plex.invalid/x", seekSeconds: 98 });
+    let seen = -1;
+    let resolved = 0;
+    await streamRecoveryService.attemptRecovery(
+      id,
+      "FFmpeg exited with code 1",
+      async (_u, seek) => {
+        seen = seek;
+        throw new Error("stop before spawn");
+      },
+      async () => {
+        resolved++;
+        return { streamUrl: "http://plex.invalid/x", seekSeconds: 173 };
+      },
+    );
+    assert.equal(resolved, 1, "position worked out once, right before the respawn");
+    assert.equal(seen, 173);
+    assert.equal(streamMonitorService.getSession(id)!.seekSeconds, 173, "later respawns advance from here");
+    streamMonitorService.removeSession?.(id);
   });
 
   it("re-anchors when the seek is replaced (program handoff)", () => {

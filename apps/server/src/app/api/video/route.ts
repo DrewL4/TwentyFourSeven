@@ -34,6 +34,16 @@ import {
   type ViewerLimit,
 } from '@/lib/viewer-limit';
 import { resolveLocalStream } from '@/lib/local-media/resolve';
+import {
+  FFMPEG_STDOUT_STALL_MS,
+  catchupRespawnSeekSeconds,
+  classifyStderr,
+  exitAction,
+  isStdoutStalled,
+  respawnSeekSeconds,
+  stderrAction,
+  type StderrKind,
+} from '@/lib/live-respawn';
 import { localCopyProbe } from '@/lib/local-media/copy-probe';
 import {
   describeRemoteVideo,
@@ -369,6 +379,10 @@ export async function GET(request: NextRequest) {
     let seekSeconds =
       resolvedSeekSeconds ??
       (timing.seekOffsetMs > 0 ? Math.floor(timing.seekOffsetMs / 1000) : 0);
+    // Catchup respawns resume at start seek + time played, never past the end.
+    const catchupInitialSeekSeconds = seekSeconds;
+    const catchupMaxSeekSeconds = seekSeconds + Math.floor(Math.max(0, timing.remainingMs) / 1000);
+    const playbackStartedAtMs = Date.now();
 
     // Get client IP for session tracking
     const clientIp = request.headers.get('x-forwarded-for')?.split(',')[0] || 
@@ -550,9 +564,15 @@ export async function GET(request: NextRequest) {
     });
 
     // Shared passthrough for the lifetime of the HTTP response
+    // ~0.5-2 s of video per viewer, so one slow read doesn't stall the encoder.
     const passthrough = new PassThrough({
-      highWaterMark: countsAsCopy ? 1024 * 256 : 1024 * 64,
+      highWaterMark: 512 * 1024,
     });
+    // Open HTTP stream = watched (live and catchup): never stale while open.
+    streamMonitorService.setClientProbe(
+      sessionId,
+      () => !request.signal.aborted && !passthrough.destroyed && !passthrough.writableEnded,
+    );
     const useSharedLive = !isCatchup;
 
     let liveHub: SharedLiveHub | null = null;
@@ -618,39 +638,6 @@ export async function GET(request: NextRequest) {
         });
       }
     }
-
-    // Enhanced error patterns for better error detection
-    const gpuErrorPatterns = [
-      /nvenc/i,
-      /cuInit/i,
-      /cuda/i,
-      /qsv/i,
-      /vaapi/i,
-      /videotoolbox/i,
-      /No such device/i,
-      /device not present/i,
-      /resource temporarily unavailable/i,
-      /CUDA_ERROR/i,
-      /nvenc error/i,
-    ];
-
-    // Enhanced error patterns for network/codec/file errors
-    const networkErrorPatterns = [
-      /network/i,
-      /timeout/i,
-      /connection/i,
-      /ECONNREFUSED/i,
-      /ENOTFOUND/i,
-      /ETIMEDOUT/i,
-    ];
-
-    const codecErrorPatterns = [
-      /codec/i,
-      /encoder/i,
-      /decoder/i,
-      /unsupported/i,
-      /Invalid data/i,
-    ];
 
     let restartedToSoftware = false;
     let encodeMode: LiveEncodeMode = 'hardware';
@@ -721,12 +708,8 @@ export async function GET(request: NextRequest) {
     const hubStillServing = () =>
       liveHub !== null && sharedLiveTranscodePool.isHubActive(liveHub);
     /** Monitor session to drive recovery: this request's, else the hub's current owner. */
-    const lifecycleSessionId = () => {
-      if (streamMonitorService.getSession(sessionId) || !liveHub || !hubStillServing()) {
-        return sessionId;
-      }
-      return liveHub.ownerSessionId;
-    };
+    const lifecycleSessionId = () =>
+      liveHub && hubStillServing() ? liveHub.ownerSessionId : sessionId;
 
     const syncFfmpegToSessions = (child: ChildProcess | null) => {
       if (liveHub) {
@@ -869,6 +852,49 @@ export async function GET(request: NextRequest) {
         child.stdout?.pipe(passthrough, { end: false });
       }
 
+      // What this process has done so far: decisions below depend on whether
+      // media already reached the viewer.
+      let bytesOut = 0;
+      let lastOutputAtMs = Date.now();
+      const stderrSeen = new Set<StderrKind>();
+      child.stdout?.on('data', (chunk: Buffer) => {
+        bytesOut += chunk.length;
+        lastOutputAtMs = Date.now();
+      });
+
+      const killForRestart = () => {
+        ignoreClose(child);
+        clearInterval(stallTimer);
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      };
+
+      // stdout went quiet while FFmpeg is alive and nobody is backpressuring
+      // it (paused by the hub or by pipe() is not a stall).
+      const stallTimer = setInterval(() => {
+        if (currentFfmpeg !== child || isAborted || (liveHub && !hubStillServing())) {
+          return;
+        }
+        const paused = child.stdout?.isPaused() ?? false;
+        const now = Date.now();
+        if (paused) {
+          lastOutputAtMs = now;
+          return;
+        }
+        if (!isStdoutStalled({ bytesOut, lastOutputAtMs, nowMs: now, alive: child.exitCode === null, paused })) {
+          return;
+        }
+        const reason = `FFmpeg output stalled ${Math.round((now - lastOutputAtMs) / 1000)}s`;
+        console.warn(`[Video] ${reason} channel=${channelNumber}; restarting at the current position`);
+        streamMonitorService.addError(sessionId, reason);
+        killForRestart();
+        recoverCurrentProgram(reason);
+      }, Math.max(1000, Math.floor(FFMPEG_STDOUT_STALL_MS / 4)));
+      stallTimer.unref?.();
+
       child.stderr?.on('data', (data) => {
         const text = data.toString();
         if (autoCopyActive) {
@@ -877,65 +903,31 @@ export async function GET(request: NextRequest) {
             console.warn(`[Video] copy ffmpeg channel=${channelNumber}: ${line}`);
           }
         }
-        const hasGpuError = gpuErrorPatterns.some((p) => p.test(text));
-        const hasNetworkError = networkErrorPatterns.some((p) => p.test(text));
-        const hasCodecError = codecErrorPatterns.some((p) => p.test(text));
-
-        if (/unknown encoder/i.test(text)) {
-          ignoreClose(child);
-          try {
-            child.kill('SIGKILL');
-          } catch {
-            // ignore
-          }
-          fallBackToSoftware(`Encoder unavailable: ${text.substring(0, 100)}`);
+        const kind = classifyStderr(text);
+        if (!kind) {
           return;
         }
-
-        if (encodeMode !== 'software' && hasGpuError) {
-          ignoreClose(child);
-          try {
-            child.kill('SIGKILL');
-          } catch {
-            // ignore
-          }
-          stepDownEncoder(`GPU error: ${text.substring(0, 100)}`);
+        stderrSeen.add(kind);
+        const action = stderrAction(kind, { bytesOut, encodeMode, copy: autoCopyActive });
+        const snippet = text.substring(0, 100);
+        if (action === 'log') {
+          // Non-fatal once media flows: FFmpeg keeps going. The exit code or a
+          // stdout stall decides whether anything restarts.
+          streamMonitorService.addError(sessionId, `FFmpeg warning (${kind}): ${snippet}`);
           return;
         }
-
-        if (hasNetworkError || hasCodecError) {
-          const errorType = hasNetworkError ? 'Network error' : 'Codec error';
-          const errorMessage = `${errorType}: ${text.substring(0, 100)}`;
-          streamMonitorService.addError(sessionId, errorMessage);
-          ignoreClose(child);
-          try {
-            child.kill('SIGKILL');
-          } catch {
-            // ignore
-          }
-          // A network blip is retried by recovery (still direct). A codec error
-          // on a pass-through means this video can't be remuxed: transcode it.
-          if (handleCopyFailure(errorMessage, { transient: hasNetworkError && !hasCodecError })) {
-            return;
-          }
-          beginLiveEncoderGap();
-          mpegtsDiscontinuity = true;
-          streamRecoveryService
-            .attemptRecovery(lifecycleSessionId(), errorMessage, buildFfmpegArgsOnTimeline)
-            .then((result) => {
-              if (result.success && result.process) {
-                bindFfmpegLifecycle(result.process);
-              } else {
-                failOpenStream();
-              }
-            })
-            .catch(() => {
-              failOpenStream();
-            });
+        killForRestart();
+        if (action === 'fallback-software') {
+          fallBackToSoftware(`Encoder unavailable: ${snippet}`);
+        } else if (action === 'step-down') {
+          stepDownEncoder(`GPU error: ${snippet}`);
+        } else {
+          handleCopyFailure(`Codec error: ${snippet}`);
         }
       });
 
       child.on('error', (error) => {
+        clearInterval(stallTimer);
         streamMonitorService.addError(sessionId, `Process error: ${error.message}`);
         if (isAborted || (liveHub && !hubStillServing())) {
           return;
@@ -944,20 +936,11 @@ export async function GET(request: NextRequest) {
         if (handleCopyFailure(`Process error: ${error.message}`, { transient: true })) {
           return;
         }
-        beginLiveEncoderGap();
-        mpegtsDiscontinuity = true;
-        streamRecoveryService
-          .attemptRecovery(lifecycleSessionId(), error.message, buildFfmpegArgsOnTimeline)
-          .then((result) => {
-            if (result.success && result.process) {
-              bindFfmpegLifecycle(result.process);
-            } else {
-              failOpenStream();
-            }
-          });
+        recoverCurrentProgram(error.message);
       });
 
       child.on('close', (code) => {
+        clearInterval(stallTimer);
         if (child.pid != null && ignoredClosePids.delete(child.pid)) {
           return;
         }
@@ -970,20 +953,32 @@ export async function GET(request: NextRequest) {
           liveHub = null;
           return;
         }
-
-        if (code !== 0 && !isAborted && autoCopyActive) {
-          handleCopyFailure(`FFmpeg remux exited with code ${code}`);
+        if (isAborted) {
+          finishCurrentLiveStream(code);
           return;
         }
 
-        if (code !== 0 && !isAborted && encodeMode !== 'software') {
+        const action = exitAction({ code, copy: autoCopyActive, encodeMode, bytesOut, seen: stderrSeen });
+        if (action === 'copy-failure') {
+          handleCopyFailure(`FFmpeg remux exited with code ${code}`);
+          return;
+        }
+        if (action === 'step-down') {
           stepDownEncoder(`FFmpeg exited with code ${code}`);
+          return;
+        }
+        if (action === 'recover') {
+          // Same program at the recomputed position (a crash, a kill, or an
+          // input that dropped mid-file) — never "next program" or 00:00.
+          recoverCurrentProgram(
+            code === 0 ? 'FFmpeg input ended early (network)' : `FFmpeg exited with code ${code}`,
+          );
           return;
         }
 
         // Live 24/7: the current file ended. Keep the MPEG-TS connection and
         // start the next episode instead of dropping the client.
-        if (!isAborted && useSharedLive) {
+        if (useSharedLive) {
           handoffTiming = { closedAt: Date.now(), loadedAt: 0, spawnedAt: 0 };
           beginLiveEncoderGap();
           continueLiveToNextProgram()
@@ -1067,6 +1062,132 @@ export async function GET(request: NextRequest) {
       endStreamSession({ killFfmpeg: false });
     };
 
+    /** Program whose file already finished on this stream (a respawn must not replay it). */
+    let lastFinishedProgramId: string | null = null;
+
+    /** Switch this stream (and every hub viewer's session) to another scheduled program. */
+    const adoptLiveProgram = async (next: NonNullable<Awaited<ReturnType<typeof loadLiveProgramForChannel>>>) => {
+      liveProgramId = next.programId;
+      programInfo = next.programInfo;
+      streamUrl = next.streamUrl;
+      seekSeconds = next.seekSeconds;
+      localProbe = next.local?.probe;
+      try {
+        currentVideo = next.local
+          ? await localCopyProbe.videoInfo(next.streamUrl, next.local.probe)
+          : next.server.token
+            ? (await new PlexAPI({ uri: next.server.url }).getMediaParts(next.server.url, next.server.token, next.programInfo.ratingKey))?.media
+            : undefined;
+      } catch {
+        currentVideo = undefined;
+      }
+      const metadata = {
+        programInfo: next.programInfo,
+        streamUrl: next.streamUrl,
+        seekSeconds: next.seekSeconds,
+      };
+      if (liveHub) {
+        for (const viewerSessionId of liveHub.viewers.keys()) {
+          streamMonitorService.updateSessionMetadata(viewerSessionId, metadata);
+        }
+        sharedLiveTranscodePool.updateHubProgram(liveHub, {
+          ratingKey: next.programInfo.ratingKey,
+          streamUrl: next.streamUrl,
+          seekSeconds: next.seekSeconds,
+        });
+      } else {
+        streamMonitorService.updateSessionMetadata(sessionId, metadata);
+      }
+    };
+
+    /** Re-anchor every session on this stream at a respawn's seek. */
+    const anchorPosition = (url: string, seek: number) => {
+      const ids = liveHub ? [...liveHub.viewers.keys()] : [sessionId];
+      for (const id of ids) {
+        streamMonitorService.updateSessionMetadata(id, { streamUrl: url, seekSeconds: seek });
+      }
+      seekSeconds = seek;
+    };
+
+    /**
+     * Where an in-session respawn (crash, kill, stall, encoder step-down,
+     * copy fallback, recovery) starts, worked out now — not the offset the
+     * first spawn used. Live: the program on air now (rolling forward if this
+     * one's window ended) at max(schedule position, position played).
+     * Catchup: start seek + time played.
+     */
+    const resolveRespawnPosition = async (): Promise<{ streamUrl: string; seekSeconds: number }> => {
+      const now = Date.now();
+      const owner = streamMonitorService.getSession(lifecycleSessionId());
+      const playedSeek = owner ? resumeSeekSeconds(owner, now) : seekSeconds;
+      if (!useSharedLive) {
+        return {
+          streamUrl: streamUrl ?? '',
+          seekSeconds: catchupRespawnSeekSeconds({
+            initialSeekSeconds: catchupInitialSeekSeconds,
+            playbackStartedAtMs,
+            nowMs: now,
+            maxSeekSeconds: catchupMaxSeekSeconds,
+          }),
+        };
+      }
+      let live: Awaited<ReturnType<typeof loadLiveProgramForChannel>> = null;
+      try {
+        live = await loadLiveProgramForChannel(
+          channelNumber,
+          lastFinishedProgramId ? { skipProgramId: lastFinishedProgramId } : undefined,
+        );
+      } catch {
+        live = null;
+      }
+      if (!live) {
+        return { streamUrl: streamUrl ?? '', seekSeconds: playedSeek };
+      }
+      if (live.programId === liveProgramId) {
+        return {
+          streamUrl: live.streamUrl || streamUrl || '',
+          seekSeconds: respawnSeekSeconds({
+            scheduleActive: live.timing.isActive,
+            scheduleSeek: live.seekSeconds,
+            playedSeek,
+          }),
+        };
+      }
+      // This program's window is over: pick up whatever is on air now.
+      console.log(`[Video] respawn channel=${channelNumber}: program window ended, rolling to ${live.programTitle ?? live.programId} at ${live.seekSeconds}s`);
+      if (liveProgramId) {
+        lastFinishedProgramId = liveProgramId;
+      }
+      await adoptLiveProgram(live);
+      return { streamUrl: live.streamUrl, seekSeconds: live.seekSeconds };
+    };
+
+    /** Restart the program on air at the recomputed position (attempt limits apply). */
+    const recoverCurrentProgram = (reason: string) => {
+      if (isAborted || (liveHub && !hubStillServing())) {
+        return;
+      }
+      beginLiveEncoderGap();
+      mpegtsDiscontinuity = true;
+      streamRecoveryService
+        .attemptRecovery(lifecycleSessionId(), reason, buildFfmpegArgsOnTimeline, async () => {
+          const position = await resolveRespawnPosition();
+          anchorPosition(position.streamUrl, position.seekSeconds);
+          console.log(`[Video] recover channel=${channelNumber} at ${position.seekSeconds}s: ${reason.slice(0, 120)}`);
+          return position;
+        })
+        .then((result) => {
+          if (result.success && result.process) {
+            bindFfmpegLifecycle(result.process);
+          } else {
+            failOpenStream();
+          }
+        })
+        .catch(() => {
+          failOpenStream();
+        });
+    };
+
     const continueLiveToNextProgram = async (): Promise<boolean> => {
       if (isAborted || !useSharedLive) {
         return false;
@@ -1083,48 +1204,31 @@ export async function GET(request: NextRequest) {
           await new Promise((resolve) => setTimeout(resolve, LIVE_HANDOFF_RETRY_MS));
           continue;
         }
-        liveProgramId = next.programId;
-        programInfo = next.programInfo;
-        streamUrl = next.streamUrl;
-        seekSeconds = next.seekSeconds;
-        localProbe = next.local?.probe;
-        try {
-          currentVideo = next.local
-            ? await localCopyProbe.videoInfo(next.streamUrl, next.local.probe)
-            : next.server.token
-              ? (await new PlexAPI({ uri: next.server.url }).getMediaParts(next.server.url, next.server.token, next.programInfo.ratingKey))?.media
-              : undefined;
-        } catch {
-          currentVideo = undefined;
+        if (skipProgramId) {
+          lastFinishedProgramId = skipProgramId;
         }
-        const metadata = {
-          programInfo: next.programInfo,
-          streamUrl: next.streamUrl,
-          seekSeconds: next.seekSeconds,
-        };
-        if (liveHub) {
-          for (const viewerSessionId of liveHub.viewers.keys()) {
-            streamMonitorService.updateSessionMetadata(viewerSessionId, metadata);
-          }
-          sharedLiveTranscodePool.updateHubProgram(liveHub, {
-            ratingKey: next.programInfo.ratingKey,
-            streamUrl: next.streamUrl,
-            seekSeconds: next.seekSeconds,
-          });
-        } else {
-          streamMonitorService.updateSessionMetadata(sessionId, metadata);
-        }
+        await adoptLiveProgram(next);
         mpegtsDiscontinuity = true;
         if (handoffTiming) {
           handoffTiming.loadedAt = Date.now();
         }
-        const child = await startFfmpeg(encodeMode);
+        const child = await startFfmpeg(encodeMode, {
+          position: { streamUrl: next.streamUrl, seekSeconds: next.seekSeconds },
+        });
         return child !== null;
       }
       return false;
     };
 
-    async function startFfmpeg(mode: LiveEncodeMode) {
+    /**
+     * Spawn FFmpeg for this stream. `position` is passed only when the caller
+     * just worked it out (first start, next program); every other spawn is a
+     * respawn and recomputes where the viewer should be right now.
+     */
+    async function startFfmpeg(
+      mode: LiveEncodeMode,
+      options?: { position?: { streamUrl: string; seekSeconds: number } },
+    ) {
       if (isAborted) {
         return null;
       }
@@ -1138,15 +1242,17 @@ export async function GET(request: NextRequest) {
         return null;
       }
 
-      const activeStreamUrl = currentSession?.streamUrl || streamUrl;
+      let position = options?.position;
+      if (!position) {
+        position = await resolveRespawnPosition();
+        anchorPosition(position.streamUrl, position.seekSeconds);
+        console.log(`[Video] respawn channel=${channelNumber} mode=${mode} at ${position.seekSeconds}s`);
+      }
+      const activeStreamUrl = position.streamUrl || currentSession?.streamUrl || streamUrl;
       if (!activeStreamUrl) {
         return null;
       }
-      // A respawn (encoder step-down, copy failure, recovery) must continue
-      // at the live position, not replay from the first spawn's offset.
-      const activeSeekSeconds = currentSession
-        ? resumeSeekSeconds(currentSession)
-        : seekSeconds;
+      const activeSeekSeconds = position.seekSeconds;
 
       encodeMode = mode;
       encoderStepInFlight = false;
@@ -1205,7 +1311,7 @@ export async function GET(request: NextRequest) {
       ? 'software'
       : initialEncodeMode(ffmpegSettingsForMode.videoCodec);
     encodeMode = preferredMode;
-    await startFfmpeg(encodeMode);
+    await startFfmpeg(encodeMode, { position: { streamUrl, seekSeconds } });
     console.log(
       `[Video] start channel=${channelNumber} mode=${useBrowser ? 'browser' : autoCopyActive ? 'copy' : 'transcode'} client=${caps.id}${isLocal ? ' source=local' : ''} encode=${autoCopyActive ? 'copy' : encodeMode} via=${access.auth.via}${viewer ? ` viewer=${viewerActive + 1}/${viewer.limit.allowed}` : ''} session=${sessionId}${isCatchup ? ' catchup' : ''}${remoteVideo ? ` video="${describeRemoteVideo(remoteVideo)}"` : ''}`,
     );

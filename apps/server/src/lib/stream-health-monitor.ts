@@ -166,10 +166,8 @@ export class StreamHealthMonitor {
     }
 
     // Fail-fast: if session is stale or disconnected, skip check
-    const now = Date.now();
-    const lastActivity = session.lastActivity.getTime();
-    if (now - lastActivity > 120000) {
-      // 2 minutes
+    // Stale only when the client is gone: an open HTTP stream is being watched.
+    if (streamMonitorService.isStale(sessionId)) {
       return { healthy: false, issues: ['Session is stale'] };
     }
 
