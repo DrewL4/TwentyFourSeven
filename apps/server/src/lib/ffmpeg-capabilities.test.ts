@@ -34,6 +34,15 @@ test("detects the flag on FFmpeg 6.1+", async () => {
   assert.equal(ffmpegSupportsReadrateInitialBurst(withFlag), true);
 });
 
+test("finds the flag early in one large chunk (FFmpeg 7.1 -h full)", async () => {
+  // 7.1 prints the flag ~6 KB in, and Node reads the pipe in 16-64 KB chunks;
+  // the probe used to keep only each chunk's last 4 KB and missed it.
+  const help = join(dir, "help71.txt");
+  writeFileSync(help, `-readrate_initial_burst <double> burst\n${"x".repeat(60_000)}\n`);
+  const big = fakeFfmpeg("big", `cat '${help}'`);
+  assert.equal(await warmFfmpegCapabilities(big), true);
+});
+
 test("FFmpeg 5.1 without the flag answers false", async () => {
   assert.equal(await warmFfmpegCapabilities(withoutFlag), false);
   assert.equal(ffmpegSupportsReadrateInitialBurst(withoutFlag), false);

@@ -1,8 +1,8 @@
 import { spawn } from "child_process";
 
 /**
- * `-readrate_initial_burst` exists from FFmpeg 6.1. The image ships Debian
- * bookworm FFmpeg 5.1, which rejects the flag and exits before the first TS
+ * `-readrate_initial_burst` exists from FFmpeg 6.1 (the image ships Debian
+ * trixie's 7.1). Older builds reject the flag and exit before the first TS
  * packet. FFMPEG_READRATE_INITIAL_BURST=true|false overrides the probe.
  *
  * The probe runs in the background (started at boot by `warmFfmpegCapabilities`).
@@ -79,9 +79,11 @@ export function warmFfmpegCapabilities(
     child.stdout?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
       if (found) return;
-      // Keep a short tail so a flag split across chunks still matches.
-      out = (out + chunk).slice(-4096);
+      // Match the whole chunk (plus a short tail so a flag split across
+      // chunks still matches), then keep only the tail.
+      out += chunk;
       if (/-readrate_initial_burst\b/.test(out)) found = true;
+      out = out.slice(-64);
     });
     child.on("error", () => finish(false));
     child.on("close", () => finish(found));
