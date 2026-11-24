@@ -82,8 +82,9 @@ RUN --mount=type=cache,target=/app/apps/server/.next/cache \
     npm run build \
     && rm -rf /app/apps/server/.next/standalone
 
-# Production stage - use NVIDIA-enabled FFmpeg base (following TwentyFourSeven pattern)
-FROM node:22-slim AS runner
+# Production stage - Debian 13 (trixie) for its FFmpeg 7.1: bookworm's 5.1 lacks
+# -readrate_initial_burst, so live streams started with no buffer cushion.
+FROM node:22-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
