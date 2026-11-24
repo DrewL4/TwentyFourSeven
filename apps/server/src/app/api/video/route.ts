@@ -817,6 +817,18 @@ export async function GET(request: NextRequest) {
     };
 
     function bindFfmpegLifecycle(child: ChildProcess) {
+      // A respawn that finished after the viewer left (or after the shared
+      // hub was reaped) has nobody to feed: without this it blocked on a full
+      // pipe forever, one orphan FFmpeg per late recovery.
+      if (isAborted || (liveHub !== null && !hubStillServing())) {
+        ignoreClose(child);
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          // already gone
+        }
+        return;
+      }
       tsTimeline.startNextOutput();
       child.stdout?.on('data', (chunk: Buffer) => {
         tsTimeline.push(chunk);
