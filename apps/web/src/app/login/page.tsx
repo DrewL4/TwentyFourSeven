@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react";
 import WatchTowerLoginForm from "@/components/watchtower-login-form";
-import { APP_LOGO_SRC } from "@/components/app-logo";
+import { AppLogo } from "@/components/app-logo";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { getServerUrl } from "@/utils/server-url";
-
-const PRODUCT_NAME = "TwentyFour/Seven";
 
 interface WatchTowerStatus {
   configured: boolean;
@@ -62,10 +61,8 @@ export default function LoginPage() {
     <>
       <div>
         <div className="flex justify-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={APP_LOGO_SRC} alt={PRODUCT_NAME} width={80} height={80} className="h-20 w-20 rounded-[16px] object-cover shadow-md" />
+          <AppLogo variant="login" priority />
         </div>
-        <h2 className="mt-6 text-center text-3xl font-extrabold">{PRODUCT_NAME}</h2>
         <p className="mt-2 text-center text-sm text-[#4b5563] dark:text-[#9ca3af]">
           Live TV from your media library. Sign in below with your WatchTower account.
         </p>

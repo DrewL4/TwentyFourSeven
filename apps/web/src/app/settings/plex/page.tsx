@@ -904,8 +904,8 @@ export default function PlexSettingsPage() {
             </CardTitle>
             <CardDescription>
               {librarySelectionServer?.id 
-                ? `Manage which libraries from "${librarySelectionServer?.name}" are synced with TwentyFourSeven.`
-                : `Choose which libraries from "${librarySelectionServer?.name}" you want to sync with TwentyFourSeven. You can change this selection later.`}{" "}
+                ? `Manage which libraries from "${librarySelectionServer?.name}" are synced with WatchTower 24/7.`
+                : `Choose which libraries from "${librarySelectionServer?.name}" you want to sync with WatchTower 24/7. You can change this selection later.`}{" "}
               Only Movies and TV Show libraries can be synced.
             </CardDescription>
           </CardHeader>
@@ -1233,7 +1233,7 @@ export default function PlexSettingsPage() {
         <AlertDescription>
           <strong>Getting Started:</strong> Sign in with your Plex account to automatically discover servers, 
           or add servers manually using their IP address and access token. Once connected, sync libraries 
-          to import your media for use in TwentyFourSeven channels.
+          to import your media for use in WatchTower 24/7 channels.
         </AlertDescription>
       </Alert>
 
@@ -1245,7 +1245,7 @@ export default function PlexSettingsPage() {
             Webhook Configuration
           </CardTitle>
           <CardDescription>
-            Real-time sync of new content from Plex to TwentyFourSeven
+            Real-time sync of new content from Plex to WatchTower 24/7
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">

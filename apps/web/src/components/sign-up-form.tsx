@@ -87,7 +87,7 @@ export default function SignUpForm({
         {
           onSuccess: () => {
             router.push("/");
-            toast.success("Account created successfully! Welcome to TwentyFour/Seven.");
+            toast.success("Account created successfully! Welcome to WatchTower 24/7.");
           },
           onError: (error) => {
             toast.error(error.error.message);
@@ -122,7 +122,7 @@ export default function SignUpForm({
       <div className="text-center">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Create Account</h2>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          Join TwentyFour/Seven to start streaming
+          Join WatchTower 24/7 to start streaming
         </p>
       </div>
 

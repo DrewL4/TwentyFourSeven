@@ -61,7 +61,7 @@ export default function SignInForm({
       <div className="text-center">
         <h2 className="text-2xl font-bold text-gray-900 dark:text-white">Welcome Back</h2>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          Sign in to your TwentyFour/Seven account
+          Sign in to your WatchTower 24/7 account
         </p>
       </div>
 

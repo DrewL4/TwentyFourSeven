@@ -152,7 +152,7 @@ export default function FirstTimeSetup({ onComplete }: FirstTimeSetupProps) {
       });
 
       if (!adminTestResponse.ok) {
-        throw new Error("You don't have admin access in WatchTower. Only WatchTower admins can set up TwentyFour/Seven.");
+        throw new Error("You don't have admin access in WatchTower. Only WatchTower admins can set up WatchTower 24/7.");
       }
 
       setIsConnected(true);
@@ -337,7 +337,7 @@ export default function FirstTimeSetup({ onComplete }: FirstTimeSetupProps) {
         <CardHeader className="text-center">
           <AppBrandHeader
             className="mb-4"
-            title="TwentyFour/Seven Setup"
+            title="WatchTower 24/7 Setup"
             description="Connect to your WatchTower application to get started"
           />
         </CardHeader>
@@ -383,7 +383,7 @@ export default function FirstTimeSetup({ onComplete }: FirstTimeSetupProps) {
             <div className="space-y-4">
               <div className="text-center space-y-2">
                 <h3 className="text-lg font-semibold">Choose Setup Method</h3>
-                <p className="text-sm text-gray-600">How would you like to set up TwentyFour/Seven?</p>
+                <p className="text-sm text-gray-600">How would you like to set up WatchTower 24/7?</p>
               </div>
               
               <div className="space-y-3">
@@ -441,7 +441,7 @@ export default function FirstTimeSetup({ onComplete }: FirstTimeSetupProps) {
                         Create Local Admin
                       </h4>
                       <p className="text-sm text-gray-600">
-                        Create a standalone admin account for TwentyFour/Seven
+                        Create a standalone admin account for WatchTower 24/7
                       </p>
                     </div>
                   </div>
@@ -683,7 +683,7 @@ export default function FirstTimeSetup({ onComplete }: FirstTimeSetupProps) {
               </div>
               
               <Button onClick={onComplete} className="w-full">
-                Continue to TwentyFour/Seven
+                Continue to WatchTower 24/7
               </Button>
             </div>
           )}

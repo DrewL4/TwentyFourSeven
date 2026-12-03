@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { AppLogo } from "@/components/app-logo";
+import { PRODUCT_NAME } from "@/lib/brand";
 import { Library, Settings, Play, Radio, FileText, Tv, Film } from "lucide-react";
 import { FRANCHISES_BLURB, FRANCHISES_LABEL, FRANCHISES_PATH } from "@/lib/nav-links";
 import { getServerUrl } from "@/utils/server-url";
@@ -39,7 +40,7 @@ export default function Home() {
         <div className="flex items-center gap-3">
           <AppLogo size="md" />
           <div>
-            <h1 className="text-2xl font-semibold tracking-[-0.03em]">TwentyFour/Seven</h1>
+            <h1 className="text-2xl font-semibold tracking-[-0.03em]">{PRODUCT_NAME}</h1>
             <p className="text-muted-foreground">Live TV from your media library</p>
           </div>
         </div>
@@ -76,7 +77,7 @@ export default function Home() {
         <Card className="mb-8 border-amber-500/50 bg-amber-500/5" data-testid="next-step-plex">
           <CardContent className="flex flex-col gap-3 py-4 md:flex-row md:items-center md:justify-between">
             <p className="text-sm">
-              <span className="font-semibold">Next step:</span> tell TwentyFourSeven where your videos are
+              <span className="font-semibold">Next step:</span> tell WatchTower 24/7 where your videos are
               (your movie and TV folders, or Plex). Channels and the guide stay empty until then.
             </p>
             <Button size="sm" asChild>

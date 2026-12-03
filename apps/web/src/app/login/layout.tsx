@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
+import { PRODUCT_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "Sign in - TwentyFour/Seven",
+  title: `Sign in - ${PRODUCT_NAME}`,
   description: "Sign in with your WatchTower account",
 };
 

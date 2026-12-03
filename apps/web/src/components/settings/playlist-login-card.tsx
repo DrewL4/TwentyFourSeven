@@ -157,7 +157,7 @@ export function PlaylistLoginModeCard() {
   ];
   const warning =
     pending === "espg"
-      ? `${d.localLogins} TwentyFourSeven login${d.localLogins === 1 ? "" : "s"} will stop working, with every TV app and device set up with them. People then use their ESPG playlist login. The 24/7 logins are kept, so switching back brings them back.`
+      ? `${d.localLogins} WatchTower 24/7 login${d.localLogins === 1 ? "" : "s"} will stop working, with every TV app and device set up with them. People then use their ESPG playlist login. The 24/7 logins are kept, so switching back brings them back.`
       : pending === "tfs"
         ? "ESPG playlist logins will stop working here, with every TV app and device set up with them. Everyone gets a 24/7 login instead (Settings shows it to them). ESPG keeps its logins."
         : null;

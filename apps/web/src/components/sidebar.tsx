@@ -75,9 +75,10 @@ export default function Sidebar() {
           className={`flex min-w-0 items-center gap-x-3 touch-manipulation ${isCollapsed ? "justify-center" : ""}`}
           aria-label={isCollapsed ? "Home" : undefined}
         >
-          <AppLogo size="sm" />
-          {!isCollapsed && (
-            <span className="truncate text-sm font-semibold text-foreground">TwentyFour/Seven</span>
+          {isCollapsed ? (
+            <AppLogo variant="mark" size="sm" />
+          ) : (
+            <AppLogo variant="header" className="h-8 w-auto max-w-[168px]" />
           )}
         </Link>
         <button

@@ -34,9 +34,8 @@ export default function AppLayout({ children }: AppLayoutProps) {
         <div className="flex-1 min-w-0 flex flex-col relative">
           {/* Phones (< 768px): top bar with the version; navigation is at the bottom */}
           <header className="md:hidden tfs-topbar flex h-14 shrink-0 items-center justify-between px-2">
-            <div className="flex items-center gap-1 text-lg font-semibold tracking-[-0.03em]">
-              <AppLogo size="sm" href="/" linkClassName="tfs-tap inline-flex items-center justify-center" />
-              <span>24/7</span>
+            <div className="flex min-w-0 items-center gap-2 text-lg font-semibold tracking-[-0.03em]">
+              <AppLogo variant="header" href="/" linkClassName="tfs-tap inline-flex min-w-0 items-center justify-center" />
               {/* Phones have no sidebar: show the version next to the name. */}
               <AppVersion className="self-end pb-0.5 font-normal" />
             </div>

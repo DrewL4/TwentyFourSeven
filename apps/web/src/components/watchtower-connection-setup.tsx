@@ -51,7 +51,7 @@ const WatchTowerConnectionSetup: React.FC = () => {
       {
         id: 'test-connection',
         title: 'Test Connection',
-        description: 'Verify that TwentyFourSeven can communicate with WatchTower',
+        description: 'Verify that WatchTower 24/7 can communicate with WatchTower',
         completed: false
       },
       {
@@ -319,7 +319,7 @@ const WatchTowerConnectionSetup: React.FC = () => {
               <CardDescription>
                 {connectionStatus.isConnected && connectionStatus.watchTowerUrl
                   ? `Connected to WatchTower at ${connectionStatus.watchTowerUrl}`
-                  : 'Connect TwentyFourSeven to your WatchTower instance for user management and SSO'}
+                  : 'Connect WatchTower 24/7 to your WatchTower instance for user management and SSO'}
               </CardDescription>
             </div>
             {connectionStatus.isConnected && (
@@ -373,7 +373,7 @@ const WatchTowerConnectionSetup: React.FC = () => {
           <CardHeader>
             <CardTitle>Setup Connection</CardTitle>
             <CardDescription>
-              Follow these steps to connect TwentyFourSeven to your WatchTower instance
+              Follow these steps to connect WatchTower 24/7 to your WatchTower instance
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">

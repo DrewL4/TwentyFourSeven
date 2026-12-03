@@ -151,7 +151,7 @@ export default function SettingsPage() {
             Settings
           </h1>
           <p className="text-muted-foreground mt-1">
-            Configure your TwentyFourSeven server and streaming settings
+            Configure your WatchTower 24/7 server and streaming settings
           </p>
           <WatchTowerStatusLine />
         </div>

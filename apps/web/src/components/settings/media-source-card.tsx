@@ -92,7 +92,7 @@ export default function MediaSourceCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           <FolderOpen className="w-5 h-5 text-accent-text" />
-          Where should TwentyFourSeven get your videos?
+          Where should WatchTower 24/7 get your videos?
         </CardTitle>
         <CardDescription>You can switch any time. Your channels stay the same.</CardDescription>
       </CardHeader>
@@ -210,7 +210,7 @@ export default function MediaSourceCard() {
                   onChange={(e) => setPaths(e.target.value)}
                 />
                 <p className="text-xs text-muted-foreground">
-                  Folder paths as TwentyFourSeven sees them, separated by commas. Most people should use
+                  Folder paths as WatchTower 24/7 sees them, separated by commas. Most people should use
                   Find my videos or Browse instead.
                 </p>
                 <Button size="sm" onClick={() => saveFolders.mutate({ paths: paths ?? local.paths })} disabled={saveFolders.isPending || paths === null}>

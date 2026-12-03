@@ -1,20 +1,85 @@
+import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import {
+  APP_HEADER_LOGO_DARK,
+  APP_HEADER_LOGO_LIGHT,
+  APP_LOGIN_LOGO_DARK,
+  APP_LOGIN_LOGO_LIGHT,
+  APP_MARK_DARK,
+  APP_MARK_LIGHT,
+  PRODUCT_NAME,
+} from "@/lib/brand";
 
-export const APP_LOGO_SRC = "/twentyfourseven-login-logo.png";
+export {
+  PRODUCT_NAME,
+  PRODUCT_SHORT_NAME,
+  PRODUCT_TAGLINE,
+  PRODUCT_DESCRIPTION,
+  APP_LOGIN_LOGO_DARK,
+  APP_LOGIN_LOGO_LIGHT,
+  APP_HEADER_LOGO_DARK,
+  APP_HEADER_LOGO_LIGHT,
+  APP_MARK_DARK,
+  APP_MARK_LIGHT,
+} from "@/lib/brand";
 
-const sizeConfig = {
-  sm: { className: "h-8 w-8 rounded-lg", pixels: 32 },
-  md: { className: "h-12 w-12 rounded-xl", pixels: 48 },
-  lg: { className: "h-24 w-24 rounded-2xl", pixels: 96 },
-  /** ESPG login tile: 80px, rounded-2xl, shadow-md. */
-  login: { className: "h-20 w-20 rounded-2xl object-cover shadow-md", pixels: 80 },
+const markSizeConfig = {
+  sm: { className: "h-8 w-8", pixels: 32 },
+  md: { className: "h-12 w-12", pixels: 48 },
+  lg: { className: "h-24 w-24", pixels: 96 },
 } as const;
 
-export type AppLogoSize = keyof typeof sizeConfig;
+export type AppLogoSize = keyof typeof markSizeConfig;
+export type AppLogoVariant = "mark" | "header" | "login";
+
+interface ThemedPngProps {
+  darkSrc: string;
+  lightSrc: string;
+  alt: string;
+  width: number;
+  height: number;
+  className?: string;
+  priority?: boolean;
+}
+
+function ThemedPng({
+  darkSrc,
+  lightSrc,
+  alt,
+  width,
+  height,
+  className,
+  priority = false,
+}: ThemedPngProps) {
+  // PNGs (not the filter-heavy SVGs) so the neon glow holds up in every browser.
+  // Two <Image>s, toggled by the `dark` class, so light and dark match the theme.
+  return (
+    <>
+      <Image
+        src={lightSrc}
+        alt={alt}
+        width={width}
+        height={height}
+        priority={priority}
+        className={cn("object-contain dark:hidden", className)}
+      />
+      <Image
+        src={darkSrc}
+        alt=""
+        width={width}
+        height={height}
+        priority={priority}
+        aria-hidden
+        className={cn("hidden object-contain dark:block", className)}
+      />
+    </>
+  );
+}
 
 interface AppLogoProps {
+  variant?: AppLogoVariant;
   size?: AppLogoSize;
   className?: string;
   href?: string;
@@ -23,31 +88,57 @@ interface AppLogoProps {
 }
 
 export function AppLogo({
+  variant = "mark",
   size = "sm",
   className,
   href,
   linkClassName,
   priority = false,
 }: AppLogoProps) {
-  const config = sizeConfig[size];
-  const image = (
-    <Image
-      src={APP_LOGO_SRC}
-      alt="TwentyFour/Seven"
-      width={config.pixels}
-      height={config.pixels}
-      priority={priority}
-      className={cn(
-        "object-contain",
-        config.className,
-        className,
-      )}
-    />
-  );
+  let image: ReactNode;
+
+  if (variant === "login") {
+    image = (
+      <ThemedPng
+        darkSrc={APP_LOGIN_LOGO_DARK}
+        lightSrc={APP_LOGIN_LOGO_LIGHT}
+        alt={PRODUCT_NAME}
+        width={600}
+        height={600}
+        priority={priority}
+        className={cn("h-auto w-[min(100%,18.75rem)]", className)}
+      />
+    );
+  } else if (variant === "header") {
+    image = (
+      <ThemedPng
+        darkSrc={APP_HEADER_LOGO_DARK}
+        lightSrc={APP_HEADER_LOGO_LIGHT}
+        alt={PRODUCT_NAME}
+        width={600}
+        height={272}
+        priority={priority}
+        className={cn("h-8 w-auto", className)}
+      />
+    );
+  } else {
+    const config = markSizeConfig[size];
+    image = (
+      <ThemedPng
+        darkSrc={APP_MARK_DARK}
+        lightSrc={APP_MARK_LIGHT}
+        alt={PRODUCT_NAME}
+        width={256}
+        height={256}
+        priority={priority}
+        className={cn(config.className, className)}
+      />
+    );
+  }
 
   if (href) {
     return (
-      <Link href={href} className={cn("shrink-0", linkClassName)} aria-label="TwentyFour/Seven home">
+      <Link href={href} className={cn("shrink-0", linkClassName)} aria-label={`${PRODUCT_NAME} home`}>
         {image}
       </Link>
     );
@@ -65,8 +156,8 @@ interface AppBrandHeaderProps {
 }
 
 export function AppBrandHeader({
-  size = "lg",
-  title = "TwentyFour/Seven",
+  size: _size = "lg",
+  title = PRODUCT_NAME,
   description = "Live TV from your media library",
   className,
   titleClassName = "text-2xl font-semibold tracking-[-0.03em]",
@@ -74,9 +165,11 @@ export function AppBrandHeader({
   return (
     <div className={cn("text-center", className)}>
       <div className="mx-auto flex justify-center">
-        <AppLogo size={size} priority />
+        <AppLogo variant="login" priority />
       </div>
-      <h1 className={cn("mt-6 text-foreground", titleClassName)}>{title}</h1>
+      {title ? (
+        <h1 className={cn("mt-6 text-foreground", titleClassName)}>{title}</h1>
+      ) : null}
       {description ? (
         <p className="mt-2 text-sm text-muted-foreground">{description}</p>
       ) : null}

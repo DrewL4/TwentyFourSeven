@@ -51,14 +51,14 @@ export function MapFoldersHelp({ onCheckAgain, checking }: { onCheckAgain: () =>
           <code className="rounded bg-muted px-1">/mnt/user/Media</code>).
         </li>
         <li>
-          Set <b className="text-foreground">Access Mode</b> to <b className="text-foreground">Read Only</b>, so TwentyFourSeven can never change
+          Set <b className="text-foreground">Access Mode</b> to <b className="text-foreground">Read Only</b>, so WatchTower 24/7 can never change
           your files. Click <b className="text-foreground">Add</b>, then <b className="text-foreground">Apply</b>.
         </li>
         <li>Come back here and press <b className="text-foreground">Check again</b>, then <b className="text-foreground">Find my videos</b>.</li>
       </ol>
       <details className="rounded border p-2">
         <summary className="cursor-pointer text-xs font-medium">Using Docker Compose instead?</summary>
-        <p className="mt-2 text-xs text-muted-foreground">Add a read-only volume to the TwentyFourSeven service, then restart it:</p>
+        <p className="mt-2 text-xs text-muted-foreground">Add a read-only volume to the WatchTower 24/7 service, then restart it:</p>
         <pre className="mt-1 overflow-x-auto rounded bg-muted p-2 text-xs">{`services:
   twentyfourseven:
     volumes:
@@ -206,7 +206,7 @@ export function FolderBrowser({
       )}
       {listing.isError && <p className="text-sm text-red-600">{(listing.error as Error).message}</p>}
       {data && data.entries.length === 0 && (
-        <p className="text-sm text-muted-foreground">{at ? "No folders in here." : "No video folders are shared with TwentyFourSeven yet."}</p>
+        <p className="text-sm text-muted-foreground">{at ? "No folders in here." : "No video folders are shared with WatchTower 24/7 yet."}</p>
       )}
       {data && data.entries.length > 0 && (
         <ul className={cn("max-h-80 space-y-1 overflow-y-auto", listing.isFetching && "opacity-60")}>
@@ -246,7 +246,7 @@ export function FolderBrowser({
       )}
       {data?.truncated && <p className="text-xs text-muted-foreground">Showing the first 300 folders.</p>}
       <div className="space-y-2 border-t pt-3">
-        <p className="text-sm font-medium">{picked.length ? "Folders TwentyFourSeven will use:" : "Tick the folders that have your movies or TV shows."}</p>
+        <p className="text-sm font-medium">{picked.length ? "Folders WatchTower 24/7 will use:" : "Tick the folders that have your movies or TV shows."}</p>
         {picked.length > 0 && (
           <ul className="flex flex-wrap gap-2">
             {picked.map((p) => (

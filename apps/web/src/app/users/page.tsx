@@ -370,7 +370,7 @@ function LegacyUsersPage() {
                 <span className="text-xs text-green-600 font-normal" title="WebSocket connected - receiving real-time updates">● Live</span>
               )}
             </CardTitle>
-            <CardDescription>All users in the TwentyFour/Seven system</CardDescription>
+            <CardDescription>All users in the WatchTower 24/7 system</CardDescription>
           </div>
           <Button 
             onClick={syncWatchTowerUsers} 
@@ -421,7 +421,7 @@ function LegacyUsersPage() {
                           <>
                             WatchTower: {new Date(user.watchTowerJoinDate).toLocaleDateString()}
                             <br />
-                            TwentyFour/Seven: {new Date(user.createdAt).toLocaleDateString()}
+                            WatchTower 24/7: {new Date(user.createdAt).toLocaleDateString()}
                           </>
                         ) : (
                           <>Joined: {new Date(user.createdAt).toLocaleDateString()}</>

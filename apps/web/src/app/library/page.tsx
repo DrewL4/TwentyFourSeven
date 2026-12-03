@@ -282,7 +282,7 @@ export default function LibraryPage() {
             </div>
             <div>
               <h1 className="text-2xl font-semibold tracking-[-0.03em]">Media Library</h1>
-              <p className="text-muted-foreground">Browse the movies and TV shows TwentyFour/Seven can play</p>
+              <p className="text-muted-foreground">Browse the movies and TV shows WatchTower 24/7 can play</p>
             </div>
           </div>
         </div>
@@ -324,7 +324,7 @@ export default function LibraryPage() {
           </div>
           <div>
             <h1 className="text-2xl font-semibold tracking-[-0.03em]">Media Library</h1>
-            <p className="text-muted-foreground">Browse the movies and TV shows TwentyFour/Seven can play</p>
+            <p className="text-muted-foreground">Browse the movies and TV shows WatchTower 24/7 can play</p>
           </div>
         </div>
       </div>
@@ -351,7 +351,7 @@ export default function LibraryPage() {
             <Library className="w-16 h-16 text-muted-foreground mb-4" />
             <h3 className="text-xl font-semibold mb-2">No Libraries Found</h3>
             <p className="text-muted-foreground text-center mb-6 max-w-md">
-              Tell TwentyFourSeven where your videos are (your movie and TV folders, or Plex) in Settings to see them here.
+              Tell WatchTower 24/7 where your videos are (your movie and TV folders, or Plex) in Settings to see them here.
             </p>
             <Button asChild>
               <a href="/settings">
