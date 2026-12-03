@@ -36,13 +36,29 @@
     "@types/react-window-infinite-loader": "^1.0.9",
     "cross-env": "^7.0.3",
     "dotenv-cli": "^8.0.0",
-    "turbo": "^2.11.10"
+    "turbo": "^2.11.13"
   },
   "packageManager": "npm@10.8.2",
   "overrides": {
     "next": {
       "postcss": "8.5.31"
     },
-    "deepmerge-ts": "8.0.2"
+    "deepmerge-ts": "8.0.2",
+    "cross-spawn": "7.1.2",
+    "ws": "8.23.1",
+    "engine.io": "6.6.13",
+    "engine.io-client": "6.6.8",
+    "socket.io-adapter": "2.5.9",
+    "effect": "3.22.6",
+    "@prisma/config": {
+      "effect": "3.22.6"
+    },
+    "socket.io": {
+      "engine.io": "6.6.13",
+      "socket.io-adapter": "2.5.9"
+    },
+    "socket.io-client": {
+      "engine.io-client": "6.6.8"
+    }
   }
 }
