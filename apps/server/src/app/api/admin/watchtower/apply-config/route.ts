@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
       presented: token,
       storedToken: storedMap.has('watchtower_api_token') ? storedMap.get('watchtower_api_token') ?? '' : null,
       storedUrl: storedMap.get('watchtower_url'),
+      userCount: await db.user.count(),
       validateWithStoredWatchTower: validateWithWatchTower,
     });
     if (!access.ok) {
