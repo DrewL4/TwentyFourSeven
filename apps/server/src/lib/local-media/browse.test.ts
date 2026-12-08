@@ -185,3 +185,37 @@ test("the YouTube download folder is scanned once it holds videos", () => {
   assert.deepEqual(configuredLocalRoots("", { YOUTUBE_DOWNLOAD_DIR: "relative/dir" }, []), []);
   rmSync(dl, { recursive: true, force: true });
 });
+
+describe("YouTube folder in the picker", () => {
+  const yt = path.join(base, "youtube");
+  const CH = "Adam Savage's Tested";
+  for (const t of ["Builds a Machine - BlXIeqYsa6I", "Tool Wall Tour - q1W2e3R4t5Y"]) {
+    touch(path.join(yt, CH, `${CH} - ${t}`, `${CH} - ${t}.mp4`));
+  }
+  test("browse roots: /youtube always, YOUTUBE_DOWNLOAD_DIR when set elsewhere", async () => {
+    const { browseRoots } = await import("./browse");
+    assert.deepEqual(browseRoots({}), ["/movies", "/tv", "/media", "/youtube"]);
+    assert.deepEqual(browseRoots({ YOUTUBE_DOWNLOAD_DIR: "/youtube" }), ["/movies", "/tv", "/media", "/youtube"]);
+    assert.deepEqual(browseRoots({ YOUTUBE_DOWNLOAD_DIR: "/data/yt" }), ["/movies", "/tv", "/media", "/youtube", "/data/yt"]);
+    assert.deepEqual(browseRoots({ YOUTUBE_DOWNLOAD_DIR: "/etc/yt" }), ["/movies", "/tv", "/media", "/youtube"]);
+    assert.deepEqual(browseRoots({ YOUTUBE_DOWNLOAD_DIR: "relative" }), ["/movies", "/tv", "/media", "/youtube"]);
+  });
+  test("/youtube is listed, can be opened and ticked", async () => {
+    const r = [media, yt];
+    const top = await listFolder(null, r);
+    assert.deepEqual(top?.entries.map((e) => e.path), [media, yt]);
+    const inside = await listFolder(yt, r);
+    assert.deepEqual(inside?.entries.map((e) => e.name), [CH]);
+    assert.equal(top?.entries.find((e) => e.path === yt)?.guess, "shows", "Youtarr layout looks like TV shows");
+    assert.deepEqual(cleanPickedFolders([yt, `${yt}/${CH}`], r), { kept: [yt], rejected: [] });
+  });
+  test("Find my videos suggests a Youtarr folder as TV shows", async () => {
+    const found = await findVideoFolders([yt]);
+    assert.deepEqual(found.suggestions.map((s) => [s.path, s.kind]), [[yt, "shows"]]);
+  });
+  test("/youtube is a default scan folder once it has videos", () => {
+    const { DEFAULT_LOCAL_ROOTS } = require("./paths") as typeof import("./paths");
+    assert.ok(DEFAULT_LOCAL_ROOTS.includes("/youtube"));
+    assert.deepEqual(configuredLocalRoots("", {}, [yt]), [yt]);
+  });
+});

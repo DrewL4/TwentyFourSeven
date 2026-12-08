@@ -147,7 +147,7 @@ export function FindMyVideos({ onSave, saving, onBrowse }: { onSave: (folders: s
   );
 }
 
-/** Folder-by-folder picker. Only ever shows folders inside /movies, /tv and /media. */
+/** Folder-by-folder picker. Only ever shows folders inside /movies, /tv, /media and /youtube (plus YOUTUBE_DOWNLOAD_DIR). */
 export function FolderBrowser({
   initial,
   onSave,

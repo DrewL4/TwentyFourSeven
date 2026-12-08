@@ -1,7 +1,7 @@
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 
-export const DEFAULT_LOCAL_ROOTS = ["/movies", "/tv", "/media"];
+export const DEFAULT_LOCAL_ROOTS = ["/movies", "/tv", "/media", "/youtube"];
 
 const SYSTEM_FOLDERS = ["/app", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var"];
 

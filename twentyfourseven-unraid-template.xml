@@ -44,7 +44,7 @@
   <Config Name="TV Shows Folder" Target="/tv" Default="" Mode="ro" Description="Optional. Leave empty if the Media path above already covers your TV shows. Otherwise your TV folder, for example /mnt/user/TV. One folder per show works best (Show Name/Season 01/Show Name - S01E01.mkv). TwentyFourSeven only reads it." Type="Path" Display="always" Required="false" Mask="false"/>
 
   <!-- YouTube downloads (optional, needs write access, so it is its own folder and not your read-only TV folder) -->
-  <Config Name="YouTube Downloads Folder" Target="/youtube" Default="" Mode="rw" Description="Optional. Only for Settings > YouTube. A folder TwentyFourSeven may write to, for example /mnt/user/YouTube. Your Movies, TV and Media folders stay read-only. Also set the YouTube Download Folder variable below to /youtube." Type="Path" Display="advanced" Required="false" Mask="false"/>
+  <Config Name="YouTube Downloads Folder" Target="/youtube" Default="" Mode="rw" Description="Optional. A folder TwentyFourSeven may write YouTube downloads to, for example /mnt/user/Media/YouTube. It also shows up in Settings > Local media (Find my videos or Browse), so you can tick it like your Movies and TV folders. Youtarr downloads are added as one show per channel. Your Movies, TV and Media folders stay read-only. Also set the YouTube Download Folder variable below to /youtube." Type="Path" Display="advanced" Required="false" Mask="false"/>
   <Config Name="YouTube Download Folder" Target="YOUTUBE_DOWNLOAD_DIR" Default="" Mode="" Description="Optional. Set to /youtube when you map the YouTube Downloads Folder above. Leave empty if you do not use YouTube channels." Type="Variable" Display="advanced" Required="false" Mask="false"/>
 
   <!-- Advanced Settings -->

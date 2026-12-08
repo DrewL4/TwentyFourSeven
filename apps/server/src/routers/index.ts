@@ -1450,7 +1450,7 @@ export const appRouter = {
           return { ...report, status: await mediaSourceStatus() };
         }),
 
-      /** Folder picker: one level of folders under /movies, /tv or /media (admin only). */
+      /** Folder picker: one level of folders under /movies, /tv, /media or /youtube (admin only). */
       browse: adminProcedure
         .input(z.object({ path: z.string().max(1024).optional() }))
         .handler(async ({ input }) => {

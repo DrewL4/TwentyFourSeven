@@ -2,6 +2,7 @@ import { promises as fs, realpathSync, statSync, type Dirent } from "node:fs";
 import path from "node:path";
 import { isSystemFolder } from "./paths";
 import { VIDEO_EXTENSIONS, isSampleFile, isSeasonDir, isSkippedDir, parseEpisodeName, parseMovieName } from "./parse";
+import { detectYoutubeVideo } from "./youtube-layout";
 
 /**
  * Folder picker for people who don't know what a container path is.
@@ -12,7 +13,27 @@ import { VIDEO_EXTENSIONS, isSampleFile, isSeasonDir, isSkippedDir, parseEpisode
  * folder never walks a whole library.
  */
 
-export const BROWSE_ROOTS = ["/movies", "/tv", "/media"];
+export const BROWSE_ROOTS = ["/movies", "/tv", "/media", "/youtube"];
+
+/**
+ * Everything the picker may show: the usual mounts, /youtube (the Unraid
+ * template's YouTube Downloads Folder), and YOUTUBE_DOWNLOAD_DIR when it points
+ * somewhere else. A root that isn't mapped, or is empty, is left out later by
+ * mappedRoots, so installs without YouTube see no change.
+ */
+export function browseRoots(env: Record<string, string | undefined> = process.env): string[] {
+  const out: string[] = [];
+  const add = (p: string) => {
+    const t = p.trim();
+    if (!t || !path.isAbsolute(t)) return;
+    const norm = path.resolve(t);
+    if (isSystemFolder(norm) || out.includes(norm)) return;
+    out.push(norm);
+  };
+  for (const r of BROWSE_ROOTS) add(r);
+  add(env.YOUTUBE_DOWNLOAD_DIR || "");
+  return out;
+}
 
 /** Unraid system shares, NAS trash/thumbnail folders and dot-folders never show up. */
 const HIDDEN = /^(appdata|system|domains|isos|lost\+found|@eadir|#recycle|#snapshot|\$recycle\.bin|system volume information|\..*)$/i;
@@ -23,7 +44,7 @@ export function isHiddenFolder(name: string): boolean {
 
 const MOVIES_NAME = /^(movies?|films?)$/i;
 const TV_NAME = /^(tv|tv[ ._-]?shows?|shows?|series)$/i;
-const SHOWS_HINT = /(^|[^a-z])(tv|shows?|series|anime)([^a-z]|$)/i;
+const SHOWS_HINT = /(^|[^a-z])(tv|shows?|series|anime|youtube|youtarr)([^a-z]|$)/i;
 const MOVIES_HINT = /movie|film/i;
 
 export type Guess = "movies" | "shows" | "mixed" | null;
@@ -50,7 +71,7 @@ function realInside(realRoot: string, real: string): boolean {
  * roots or a visible folder inside one, and its real location (after
  * symlinks) is still inside that root.
  */
-export function resolveBrowsePath(requested: unknown, roots: string[] = BROWSE_ROOTS): Resolved | null {
+export function resolveBrowsePath(requested: unknown, roots: string[] = browseRoots()): Resolved | null {
   if (typeof requested !== "string") return null;
   if (!requested || requested.length > 1024) return null;
   if (requested.includes("\0") || requested.includes("\\")) return null;
@@ -177,6 +198,9 @@ export function guessKind(folderName: string, videos: string[]): Guess {
   const share = episodes / videos.length;
   const name = folderName.trim();
   if (share >= 0.7) return "shows";
+  // Youtarr-style YouTube downloads (one folder per video) are shows: one show per channel.
+  const youtube = videos.filter((rel) => detectYoutubeVideo(rel, [], name) !== null).length;
+  if (youtube > 0 && youtube / videos.length >= 0.5) return "shows";
   if (share <= 0.3) {
     const others = videos.length - episodes;
     if (MOVIES_HINT.test(name) || dated / others >= 0.5) return "movies";
@@ -189,7 +213,7 @@ export function guessKind(folderName: string, videos: string[]): Guess {
 }
 
 /** Roots that exist and have something in them. */
-export async function mappedRoots(roots: string[] = BROWSE_ROOTS): Promise<string[]> {
+export async function mappedRoots(roots: string[] = browseRoots()): Promise<string[]> {
   const out: string[] = [];
   for (const r of roots) {
     if (!resolveBrowsePath(r, roots)) continue;
@@ -214,7 +238,7 @@ const MAX_LIST = 300;
 /** One level of the picker. No path = the mapped roots. */
 export async function listFolder(
   requested: string | null | undefined,
-  roots: string[] = BROWSE_ROOTS,
+  roots: string[] = browseRoots(),
   opts: { timeMs?: number } = {},
 ): Promise<FolderListing | null> {
   const budget = newBudget(opts.timeMs ?? 2500, 40_000);
@@ -264,6 +288,7 @@ export async function listFolder(
 function trustedGuess(name: string, sample: Sample): Guess {
   const guess = guessKind(name, sample.videos);
   if (!sample.deep || guess === "mixed" || guess === null) return guess;
+  if (guess === "shows" && sample.videos.some((rel) => detectYoutubeVideo(rel, [], name) !== null)) return guess;
   return (guess === "movies" ? MOVIES_HINT : SHOWS_HINT).test(name) ? guess : null;
 }
 
@@ -276,7 +301,7 @@ export type Suggestion = { path: string; kind: "movies" | "shows"; videos: numbe
  * suggest the highest folders that look like Movies or TV. Time-boxed.
  */
 export async function findVideoFolders(
-  roots: string[] = BROWSE_ROOTS,
+  roots: string[] = browseRoots(),
   opts: { timeMs?: number; maxDepth?: number } = {},
 ): Promise<{ suggestions: Suggestion[]; finished: boolean }> {
   const budget = newBudget(opts.timeMs ?? 6000, 150_000);
@@ -332,7 +357,7 @@ export async function findVideoFolders(
  * Validate the folders the picker saves: each must pass resolveBrowsePath,
  * and a folder inside another picked folder is dropped (it would be indexed twice).
  */
-export function cleanPickedFolders(folders: string[], roots: string[] = BROWSE_ROOTS): { kept: string[]; rejected: string[] } {
+export function cleanPickedFolders(folders: string[], roots: string[] = browseRoots()): { kept: string[]; rejected: string[] } {
   const kept: string[] = [];
   const rejected: string[] = [];
   for (const f of folders) {
