@@ -36,6 +36,9 @@ export class StartupService {
       // Settings row first: a brand-new install starts with the home-network pass off.
       const { ensureSettingsRow } = await import('./settings-bootstrap');
       await ensureSettingsRow(prisma);
+      // discover.json now reads Settings → HDHomeRun; keep untouched installs answering as before.
+      const { migrateHdhrDefaults } = await import('./hdhomerun');
+      await migrateHdhrDefaults(prisma).catch((e) => console.error('HDHomeRun settings migration failed:', (e as Error).message));
 
       // Check if we have any programs
       const programCount = await prisma.program.count();

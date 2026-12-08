@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "./prisma";
 import { getPublicBaseUrl } from "./public-base-url";
-import { buildLineupStatus } from "./hdhomerun";
+import { buildLineupStatus, hdhrIdentity } from "./hdhomerun";
 import { authorizePlayer, linkParamsFor } from "./player-access";
 
 type Req = { headers: Headers; nextUrl: URL; url: string };
@@ -32,15 +32,22 @@ export async function hdhrResponse(
   const headers = { "Cache-Control": "private, no-cache" };
 
   if (file === "discover.json") {
+    // Name, device id and tuner count come from Settings → HDHomeRun.
+    const id = hdhrIdentity(
+      await prisma.settings.findUnique({
+        where: { id: "singleton" },
+        select: { hdhrFriendlyName: true, hdhrDeviceId: true, hdhrTunerCount: true },
+      }),
+    );
     return NextResponse.json(
       {
-        FriendlyName: "TwentyFourSeven",
+        FriendlyName: id.friendlyName,
         Manufacturer: "Silicondust",
         ModelNumber: "HDTC-2US",
         FirmwareName: "hdhomerun3_atsc",
-        TunerCount: 6,
+        TunerCount: id.tunerCount,
         FirmwareVersion: "20150826",
-        DeviceID: "12345678",
+        DeviceID: id.deviceId,
         DeviceAuth: "test1234",
         BaseURL: deviceBase,
         LineupURL: `${deviceBase}/lineup.json`,
