@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { TimingService } from "@/lib/timing-service";
+import { guardAdminRoute } from "@/lib/admin-route-guard";
 
+/** GET /api/debug/channel-timing?channel=N: program timing for troubleshooting. Admins only. */
 export async function GET(request: NextRequest) {
+  const denied = await guardAdminRoute(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     const channelParam = searchParams.get('channel');

@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getPublicBaseUrl } from "@/lib/public-base-url";
 import { CatchupService } from '@/lib/catchup-service';
+import { authorizePlayer, linkParamsFor } from '@/lib/player-access';
+import { keyParam } from '@/lib/espg-service-access';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,6 +15,10 @@ export const dynamic = 'force-dynamic';
  *   programId – specific program ID (alternative to time)
  *
  * Without time/programId: lists catchup-eligible programs for the channel.
+ *
+ * Same access as the channel's video: signed-in browser, device key, playlist login,
+ * a signed link for this channel, or the home-network pass. The returned videoUrl
+ * carries the caller's key (like playlist links) so players can open it.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -28,6 +34,9 @@ export async function GET(request: NextRequest) {
     if (isNaN(channelNumber)) {
       return NextResponse.json({ error: 'Invalid channel number' }, { status: 400 });
     }
+
+    const access = await authorizePlayer(request, { scope: 'video', resource: `ch:${channelNumber}` });
+    if (!access.ok) return access.response;
 
     const available = await CatchupService.isCatchupAvailable(channelNumber);
     if (!available) {
@@ -77,7 +86,8 @@ export async function GET(request: NextRequest) {
 
     const baseUrl = getPublicBaseUrl(request.headers, request.url);
     const playbackTime = resolved.requestedTime.toISOString();
-    const videoUrl = `${baseUrl}/api/video?channel=${channelNumber}&catchup=true&time=${encodeURIComponent(playbackTime)}`;
+    const links = await linkParamsFor(access.auth);
+    const videoUrl = `${baseUrl}/api/video?channel=${channelNumber}&catchup=true&time=${encodeURIComponent(playbackTime)}${keyParam(links.k)}`;
 
     return NextResponse.json({
       channel: channelNumber,
