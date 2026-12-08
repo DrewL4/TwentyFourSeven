@@ -1,23 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { auth } from '@/lib/auth';
 import { db } from '@/lib/context';
 import { allowsAnonymousSetup } from '@/lib/wt-config-access';
 import { checkWatchTowerReachable } from '@/lib/watchtower-reach';
+import { isAdminRequest } from '@/lib/admin-route-guard';
 
-// Helper function to check admin permissions or allow configuration check
-async function checkAdminAuthOrAllowConfigCheck(request: NextRequest) {
-  // Always allow checking if WatchTower is configured (for login page)
-  // This is a read-only operation that doesn't expose sensitive data
-  return null;
-}
-
-// GET /api/admin/watchtower/status
+/**
+ * GET /api/admin/watchtower/status
+ * The login page asks this before anyone is signed in, so everyone gets the yes/no answers
+ * (configured, connected, first-time setup allowed). The WatchTower address, error text and
+ * webhook details are for Admins only.
+ */
 export async function GET(request: NextRequest) {
-  
-  const authError = await checkAdminAuthOrAllowConfigCheck(request);
-  if (authError) return authError;
-
   try {
+    const admin = await isAdminRequest(request);
     // Get WatchTower configuration
     const config = await db.setting.findMany({
       where: {
@@ -58,6 +53,10 @@ export async function GET(request: NextRequest) {
     const webhookRegisteredAt = await db.setting.findUnique({
       where: { key: 'watchtower_webhook_registered_at' }
     });
+
+    if (!admin) {
+      return NextResponse.json({ configured: true, connected: reach.ok });
+    }
 
     return NextResponse.json({
       configured: true,

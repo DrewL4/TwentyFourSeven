@@ -50,3 +50,15 @@ export async function guardAdminRoute(
   }
   return null;
 }
+
+/** True when the caller is a signed-in, active Admin. Never throws, never audits (for routes that answer everyone, with more for Admins). */
+export async function isAdminRequest(request: NextRequest): Promise<boolean> {
+  try {
+    const session = await auth.api.getSession({ headers: request.headers });
+    const userId = session?.user?.id;
+    if (!userId || !(await isActiveUser(userId, prisma))) return false;
+    return roleRank(await getEffectiveRole(userId, prisma)) >= roleRank('ADMIN');
+  } catch {
+    return false;
+  }
+}

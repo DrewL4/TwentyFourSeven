@@ -178,9 +178,9 @@ export default function WatchTowerLoginForm({
 
   return (
     <>
-      {configured && initialUrl && connected === false && (
+      {configured && connected === false && (
         <Notice tone="error" title="Can’t reach WatchTower">
-          <p>{connectionError || `WatchTower 24/7 can't reach WatchTower at ${initialUrl}.`}</p>
+          <p>{connectionError || (initialUrl ? `WatchTower 24/7 can't reach WatchTower at ${initialUrl}.` : "WatchTower 24/7 can't reach WatchTower right now. Try again in a minute.")}</p>
         </Notice>
       )}
 
