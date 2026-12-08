@@ -1,12 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/context';
 import { checkWatchTowerReachable } from '@/lib/watchtower-reach';
+import { checkHubPush } from '@/lib/wt-config-access';
 
 function extractToken(request: NextRequest): string | null {
   const auth = request.headers.get('Authorization') || '';
   if (auth.startsWith('Token ')) return auth.slice(6).trim();
   if (auth.startsWith('Bearer ')) return auth.slice(7).trim();
   return null;
+}
+
+async function validateWithWatchTower(url: string, token: string): Promise<boolean> {
+  const res = await fetch(`${url.replace(/\/$/, '')}/api/api/v1/auth/validate-api-token/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+    redirect: 'manual',
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) return false;
+  const body = await res.json().catch(() => ({}));
+  return body?.valid === true;
 }
 
 // POST /api/admin/watchtower/apply-config — hub-pushed config from WatchTower
@@ -29,22 +43,20 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (token !== apiToken) {
-      const validateResponse = await fetch(
-        `${watchtowerBaseUrl}/api/api/v1/auth/validate-api-token/`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ token }),
-        },
-      );
-      if (!validateResponse.ok) {
-        return NextResponse.json({ error: 'Invalid hub token' }, { status: 401 });
-      }
-      const validateBody = await validateResponse.json();
-      if (!validateBody.valid) {
-        return NextResponse.json({ error: 'Invalid hub token' }, { status: 401 });
-      }
+    // Once linked, only the stored token (or one the stored WatchTower confirms) may change these settings.
+    const stored = await db.setting.findMany({
+      where: { key: { in: ['watchtower_api_token', 'watchtower_url'] } },
+      select: { key: true, value: true },
+    });
+    const storedMap = new Map(stored.map((r: { key: string; value: string }) => [r.key, r.value]));
+    const access = await checkHubPush({
+      presented: token,
+      storedToken: storedMap.has('watchtower_api_token') ? storedMap.get('watchtower_api_token') ?? '' : null,
+      storedUrl: storedMap.get('watchtower_url'),
+      validateWithStoredWatchTower: validateWithWatchTower,
+    });
+    if (!access.ok) {
+      return NextResponse.json({ error: access.reason }, { status: 401 });
     }
 
     const upserts = [

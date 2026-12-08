@@ -1,28 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { guardAdminRoute } from '@/lib/admin-route-guard';
 import { db } from '@/lib/context';
+import { allowsAnonymousSetup } from '@/lib/wt-config-access';
 import crypto from 'crypto';
 
-// Helper function to check admin permissions or allow initial setup
+// Without signing in only on a brand-new install (no users, WatchTower not set up); otherwise an admin.
 async function checkAdminAuthOrInitialSetup(request: NextRequest) {
   try {
-    // Check if this is initial setup (no users exist)
-    const userCount = await db.user.count();
-    
-    if (userCount === 0) {
-      return null; // Allow initial setup
-    }
-
-    // Check if WatchTower is already configured
-    const existingConfig = await db.setting.findFirst({
-      where: { key: 'watchtower_configured_at' }
-    });
-    
-    
-    if (!existingConfig) {
-      return null; // Allow initial configuration
-    }
-
+    if (await allowsAnonymousSetup(db)) return null;
     // Everyone else needs an admin (WatchTower owner or admin, re-checked, fails closed)
     return await guardAdminRoute(request);
   } catch (error) {

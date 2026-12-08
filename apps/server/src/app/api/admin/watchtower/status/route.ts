@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { auth } from '@/lib/auth';
 import { db } from '@/lib/context';
+import { allowsAnonymousSetup } from '@/lib/wt-config-access';
 import { checkWatchTowerReachable } from '@/lib/watchtower-reach';
 
 // Helper function to check admin permissions or allow configuration check
@@ -34,11 +35,7 @@ export async function GET(request: NextRequest) {
     const isConfigured = !!(configMap.watchtower_url && configMap.watchtower_api_token);
 
     if (!isConfigured) {
-      const userCount = await db.user.count();
-      const existingConfig = await db.setting.findFirst({
-        where: { key: 'watchtower_configured_at' },
-      });
-      const allowInitialSetup = userCount === 0 || !existingConfig;
+      const allowInitialSetup = await allowsAnonymousSetup(db);
 
       return NextResponse.json({
         configured: false,
