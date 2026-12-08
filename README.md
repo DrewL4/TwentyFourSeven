@@ -98,7 +98,8 @@ Under **Settings → Links for TV apps**, add each TV app or DVR (TiviMate, Plex
 
 - **Updates:** updating the container is enough. Your channels and the sign-in key are kept in the Database Storage folder.
 - **Playback:** files that TV apps can already play are sent as-is (no re-encoding), so they start fast and use almost no CPU. Others are converted on the fly, using the graphics card when there is one.
-- **Reverse proxy:** if you put TFS behind Nginx Proxy Manager or similar, make sure it sends `X-Forwarded-For` (NPM does by default). Without it, outside visitors look like they're on your home network.
+- **Home network without a key:** new installs start with this off (turn it on under **Settings → Links for TV apps**); installs that already had it keep their setting. It is decided from the real client address: a request that came through a proxy TFS doesn't trust never counts as home network.
+- **Reverse proxy:** if you put TFS behind Nginx Proxy Manager or similar, make sure it sends `X-Forwarded-For` (NPM does by default). TFS only believes `X-Forwarded-For` from proxies listed in `TRUSTED_PROXIES` (comma-separated addresses or IPv4 ranges, e.g. `172.18.0.5` or `172.18.0.0/16`). Without that, nothing that comes through the proxy gets the home-network pass (TV apps on per-device links keep working). A proxy that strips `X-Forwarded-For` makes outside visitors look like home-network players, so list it in `TRUSTED_PROXIES` or turn the home-network pass off.
 - **Health check:** `http://YOUR-UNRAID-IP:PORT/api/health` should answer with `"status":"ok"`.
 - **Docker Hub image:** pushing to `main` builds and pushes `drew4/twentyfourseven:latest` on GitHub's own servers (`.github/workflows/docker-build.yml`).
 

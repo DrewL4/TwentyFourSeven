@@ -413,6 +413,8 @@ model Settings {
   /// Empty = decide once at startup (PLEX if a Plex server is set up, else LOCAL).
   mediaSource       String  @default("")
   /// Devices on the home network may use unsigned links (old M3U/HDHomeRun setups).
+  /// The column default stays true so older installs that gain this column keep working; a
+  /// brand-new install gets a settings row with false at startup (lib/settings-bootstrap.ts).
   allowLanWithoutKey Boolean @default(true)
   /// ESPG address for checking playlist logins (empty = ESPG_URL env, else off).
   espgUrl           String  @default("")

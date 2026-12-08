@@ -33,6 +33,10 @@ export class StartupService {
   private static async _doInitialization() {
     
     try {
+      // Settings row first: a brand-new install starts with the home-network pass off.
+      const { ensureSettingsRow } = await import('./settings-bootstrap');
+      await ensureSettingsRow(prisma);
+
       // Check if we have any programs
       const programCount = await prisma.program.count();
       

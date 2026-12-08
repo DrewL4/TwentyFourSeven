@@ -7,7 +7,7 @@ import {
   isSealedLogin,
   openSealedLogin,
   sealLogin,
-  isPrivateAddress,
+  homeNetworkClient,
   parsePlayerKeySecret,
   playerKeySecret,
   signLink,
@@ -27,7 +27,8 @@ import { ESPG_SERVICE_IMAGE_PASS_SECONDS, ESPG_SERVICE_SUBJECT, espgServiceCalle
  *  3. a device key that has not been revoked (`k=`), or
  *  4. a playlist login (the same one ESPG uses): `username=` + `password=`,
  *     HTTP Basic, or the sealed form we put in links we hand out (`k=pl1.…`), or
- *  5. a device on the home network, while "home network without a key" is on, or
+ *  5. a device on the home network, while "home network without a key" is on
+ *     (decided from the real client address: see homeNetworkClient), or
  *  6. ESPG's source sync (playlist and guide only): ESPG's WatchTower app token
  *     in `Authorization: Bearer`, confirmed with WatchTower. Links it gets back
  *     carry no key; ESPG signs each channel per viewer.
@@ -48,7 +49,8 @@ async function allowLanWithoutKey(): Promise<boolean> {
   const now = Date.now();
   if (settingsCache && now - settingsCache.at < 10_000) return settingsCache.allowLan;
   const row = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { allowLanWithoutKey: true } });
-  settingsCache = { at: now, allowLan: row?.allowLanWithoutKey ?? true };
+  // No settings row yet = brand-new install: the pass is off until an Admin turns it on.
+  settingsCache = { at: now, allowLan: row?.allowLanWithoutKey ?? false };
   return settingsCache.allowLan;
 }
 export function clearPlayerAccessCache() {
@@ -188,11 +190,12 @@ export async function authorizePlayer(
       if (hasSessionCookie(request.headers.get("cookie"))) session = "error";
     }
   }
+  const home = homeNetworkClient(request.headers).home;
   const lan = homeNetworkFallback({
     hasCredential: !!(t || k || login),
     allowLan: check.allowLan !== false,
-    privateAddress: isPrivateAddress(ip),
-    lanWithoutKey: !(t || k || login) && check.allowLan !== false && isPrivateAddress(ip) ? await allowLanWithoutKey() : false,
+    privateAddress: home,
+    lanWithoutKey: !(t || k || login) && check.allowLan !== false && home ? await allowLanWithoutKey() : false,
     session,
   });
   if (lan === "lan") {

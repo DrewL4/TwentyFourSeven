@@ -171,7 +171,8 @@ type HeaderBag = { get(name: string): string | null };
  * sending its own X-Forwarded-For.
  */
 export function clientAddress(headers: HeaderBag): string {
-  const realIp = headers.get("x-real-ip")?.trim() || "";
+  // nginx sets X-Real-IP once; if a header ever arrives twice Node joins it ("a, a"): use the last.
+  const realIp = (headers.get("x-real-ip") || "").split(",").map((p) => p.trim()).filter(Boolean).pop() || "";
   const chain = (headers.get("x-forwarded-for") || "")
     .split(",")
     .map((p) => p.trim())
@@ -182,6 +183,127 @@ export function clientAddress(headers: HeaderBag): string {
     if (!isPrivateAddress(chain[i])) return chain[i];
   }
   return realIp || chain[0] || "unknown";
+}
+
+function normalizeIp(raw: string | null | undefined): string {
+  let ip = (raw || "").trim().toLowerCase();
+  if (!ip) return "";
+  if (ip.startsWith("[")) ip = ip.slice(1, ip.indexOf("]") > 0 ? ip.indexOf("]") : undefined);
+  if (ip.startsWith("::ffff:") && ip.includes(".")) ip = ip.slice(7);
+  // "1.2.3.4:5678" (some proxies add the port)
+  const v4port = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/.exec(ip);
+  if (v4port) ip = v4port[1];
+  return ip;
+}
+
+function isLoopback(ip: string): boolean {
+  return ip === "::1" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(ip);
+}
+
+function ipv4ToInt(ip: string): number | null {
+  const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+  if (!m) return null;
+  const parts = m.slice(1).map(Number);
+  if (parts.some((n) => n > 255)) return null;
+  return ((parts[0] << 24) >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3];
+}
+
+/**
+ * TRUSTED_PROXIES: comma-separated addresses or IPv4 CIDRs of reverse proxies in front of
+ * TwentyFourSeven (for example "172.18.0.5" or "172.18.0.0/16"). Only these (and the bundled
+ * nginx on loopback) may tell us who the real client is via X-Forwarded-For.
+ */
+export function parseTrustedProxies(raw: string | undefined = process.env.TRUSTED_PROXIES): string[] {
+  return (raw || "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => {
+      const [ip, bits] = p.split("/");
+      const n = normalizeIp(ip);
+      return n ? (bits !== undefined ? `${n}/${bits.trim()}` : n) : "";
+    })
+    .filter(Boolean);
+}
+
+export function isTrustedProxy(rawIp: string, trusted: string[] = parseTrustedProxies()): boolean {
+  const ip = normalizeIp(rawIp);
+  if (!ip) return false;
+  for (const entry of trusted) {
+    const [base, bitsRaw] = entry.split("/");
+    if (bitsRaw === undefined) {
+      if (base === ip) return true;
+      continue;
+    }
+    const bits = Number(bitsRaw);
+    const a = ipv4ToInt(ip);
+    const b = ipv4ToInt(base);
+    if (a === null || b === null || !Number.isInteger(bits) || bits < 0 || bits > 32) continue;
+    const mask = bits === 0 ? 0 : (~0 << (32 - bits)) >>> 0;
+    if (((a & mask) >>> 0) === ((b & mask) >>> 0)) return true;
+  }
+  return false;
+}
+
+/** Headers that only a proxy (or someone pretending to be one) sends. nginx here never adds them. */
+const PROXY_CLIENT_HEADERS = [
+  "forwarded",
+  "cf-connecting-ip",
+  "true-client-ip",
+  "x-client-ip",
+  "x-cluster-client-ip",
+  "fastly-client-ip",
+  "x-original-forwarded-for",
+];
+
+/**
+ * Who the viewer is, for the home-network pass only (stricter than clientAddress()).
+ *
+ * `x-tfs-peer` is the socket address, stamped by server.js on every request (clients can't
+ * set it). X-Forwarded-For / X-Real-IP count only when that peer is a trusted proxy: the
+ * bundled nginx (loopback) or TRUSTED_PROXIES. Walking the hops right to left, trusted
+ * proxies are skipped; the first other address is the client.
+ *
+ * `home` is true only when that client is a private address AND it isn't itself forwarding
+ * for someone else (more X-Forwarded-For hops to its left, or Forwarded / CF-Connecting-IP /
+ * True-Client-IP ...). So an untrusted reverse proxy on the LAN, or a spoofed
+ * X-Forwarded-For, never gets the pass. A proxy that strips every forwarding header can't be
+ * told apart from a LAN player; list it in TRUSTED_PROXIES (or turn the pass off).
+ */
+export function homeNetworkClient(
+  headers: HeaderBag,
+  trusted: string[] = parseTrustedProxies(),
+): { ip: string; home: boolean } {
+  const peer = normalizeIp(headers.get("x-tfs-peer"));
+  if (!peer) return { ip: "unknown", home: false };
+  const isTrusted = (ip: string) => isLoopback(ip) || isTrustedProxy(ip, trusted);
+  const proxyHeaders = PROXY_CLIENT_HEADERS.some((h) => !!headers.get(h));
+  const chain = (headers.get("x-forwarded-for") || "").split(",").map(normalizeIp).filter(Boolean);
+
+  if (!isTrusted(peer)) {
+    // Reached the app port directly: only the socket counts. (Next.js may append the socket address itself.)
+    if (chain.length && chain[chain.length - 1] === peer) chain.pop();
+    return { ip: peer, home: isPrivateAddress(peer) && chain.length === 0 && !proxyHeaders };
+  }
+
+  if (!chain.length) {
+    const real = normalizeIp((headers.get("x-real-ip") || "").split(",").pop());
+    if (real) chain.push(real);
+  }
+  let i = chain.length - 1;
+  let viaConfiguredProxy = false;
+  while (i >= 0 && isTrusted(chain[i])) {
+    if (!isLoopback(chain[i])) viaConfiguredProxy = true;
+    i--;
+  }
+  if (i < 0) {
+    // Every hop is the container itself or a configured proxy (e.g. a health check inside the container).
+    const ip = chain[0] || peer;
+    return { ip, home: isPrivateAddress(ip) && (viaConfiguredProxy || !proxyHeaders) };
+  }
+  const client = chain[i];
+  const forwardsForOthers = i > 0 || (!viaConfiguredProxy && proxyHeaders);
+  return { ip: client, home: isPrivateAddress(client) && !forwardsForOthers };
 }
 
 const SEAL_PREFIX = "pl1.";

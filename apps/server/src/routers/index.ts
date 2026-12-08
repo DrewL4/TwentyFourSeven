@@ -1510,7 +1510,7 @@ export const appRouter = {
         const keys = await prisma.playerKey.findMany({ where: { revokedAt: null }, orderBy: { createdAt: "asc" } });
         const settings = await prisma.settings.findUnique({ where: { id: "singleton" }, select: { allowLanWithoutKey: true } });
         return {
-          allowLanWithoutKey: settings?.allowLanWithoutKey ?? true,
+          allowLanWithoutKey: settings?.allowLanWithoutKey ?? false,
           keys: keys.map((key) => ({
             id: key.id,
             name: key.name,

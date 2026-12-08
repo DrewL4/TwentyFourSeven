@@ -13,6 +13,10 @@ const handle = app.getRequestHandler();
 app.prepare().then(() => {
   const httpServer = createServer(async (req, res) => {
     try {
+      // Who is really on the other end of this connection (the bundled nginx, a proxy, or a
+      // player hitting the app port). Always overwritten, so a client can't supply it.
+      // lib/link-security.ts homeNetworkClient() uses it to decide the home-network pass.
+      req.headers['x-tfs-peer'] = req.socket.remoteAddress || '';
       const parsedUrl = parse(req.url, true);
       await handle(req, res, parsedUrl);
     } catch (err) {
