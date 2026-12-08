@@ -101,7 +101,9 @@ export function userInfo(login: { username: string; password: string }, now: Dat
     active_cons: "0",
     created_at: String(Math.floor(now.getTime() / 1000)),
     max_connections: String(max),
-    allowed_output_formats: ["ts", "m3u8"],
+    // Channels are MPEG-TS only. /live/.../<n>.m3u8 still answers (with the TS stream) for
+    // players already set to it, but we don't advertise HLS we don't produce.
+    allowed_output_formats: ["ts"],
   };
 }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { categoryId, epgListings, liveCategories, liveStreams, parseLiveStream, serverInfo, xtreamTime } from "./xtream";
+import { categoryId, epgListings, liveCategories, liveStreams, parseLiveStream, serverInfo, userInfo, xtreamTime } from "./xtream";
 import { createEspgCallerCheck, bearer, clearEspgCallerCache } from "./espg-caller";
 import { signLink, verifyLink } from "./link-security";
 
@@ -112,4 +112,8 @@ test("user_info.max_connections is the person's 24/7 allowance", async () => {
   // Unknown or broken -> the old answer, 1.
   assert.equal(userInfo(login, now).max_connections, "1");
   assert.equal(userInfo(login, now, NaN).max_connections, "1");
+});
+
+test("user_info advertises only MPEG-TS (no HLS is produced)", () => {
+  assert.deepEqual(userInfo({ username: "u", password: "p" }, new Date(0)).allowed_output_formats, ["ts"]);
 });
