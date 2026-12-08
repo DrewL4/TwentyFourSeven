@@ -63,7 +63,7 @@ export default function GuidePage() {
   const [catchupTime, setCatchupTime] = useState<string | undefined>(undefined);
   const queryClient = useQueryClient();
   
-  const settingsQuery = useQuery(orpc.settings.get.queryOptions());
+  const settingsQuery = useQuery(orpc.settings.viewer.queryOptions());
 
   const guideWindowInput = useMemo(() => {
     const guideDays = settingsQuery.data?.guideDays ?? 3;

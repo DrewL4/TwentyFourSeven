@@ -26,7 +26,7 @@ type Channel = {
 export default function Home() {
   const healthCheck = useQuery(orpc.healthCheck.queryOptions());
   const channelsQuery = useQuery(orpc.channels.listSummary.queryOptions());
-  const settingsQuery = useQuery(orpc.settings.get.queryOptions());
+  const settingsQuery = useQuery(orpc.settings.viewer.queryOptions());
   const { isAdmin, canManage, isLoading: roleLoading } = useAdmin();
   // Media servers (and their tokens) are admin-only.
   const serversQuery = useQuery({ ...orpc.servers.list.queryOptions(), enabled: isAdmin });

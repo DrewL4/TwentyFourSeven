@@ -4,6 +4,7 @@ import {
   ADMIN_REQUIRED_MESSAGE,
   MANAGER_REQUIRED_MESSAGE,
   getEffectiveRole,
+  isManagerOrAdmin,
 } from "./admin-auth";
 import { isActiveUser } from "./user-access";
 import { auditProcedureCall } from "./orpc-audit";
@@ -63,3 +64,22 @@ export const adminProcedure = publicProcedure.use(requireRole("ADMIN", ADMIN_REQ
 
 /** Manager or Admin: channels, franchises, programming (EPG) and the library page. */
 export const managerProcedure = publicProcedure.use(requireRole("MANAGER", MANAGER_REQUIRED_MESSAGE));
+
+/**
+ * Stealth channels are hidden from viewers (the M3U, guide and HDHomeRun lineup never list
+ * them). Managers and Admins create and edit channels, so they see them in the app.
+ */
+export async function seesStealthChannels(context: Pick<Context, "session" | "db">): Promise<boolean> {
+  const userId = context.session?.user?.id;
+  return !!userId && (await isManagerOrAdmin(userId, context.db));
+}
+
+/** Viewers get NOT_FOUND for a stealth channel, the same answer as for a channel that doesn't exist. */
+export async function assertChannelVisible(
+  context: Pick<Context, "session" | "db">,
+  channelNumber: number,
+): Promise<void> {
+  if (await seesStealthChannels(context)) return;
+  const channel = await context.db.channel.findUnique({ where: { number: channelNumber }, select: { stealth: true } });
+  if (!channel || channel.stealth) throw new ORPCError("NOT_FOUND", { message: "Channel not found" });
+}

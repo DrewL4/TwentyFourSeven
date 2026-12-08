@@ -2,10 +2,11 @@ import { prisma } from "./prisma";
 import { getCurrentAndNextProgramsPerChannel } from "./program-queries";
 
 /** Lightweight channel list for sidebars and dashboards (no nested episode trees). */
-export async function buildChannelsListSummary() {
+export async function buildChannelsListSummary(opts: { includeStealth: boolean } = { includeStealth: true }) {
   const now = new Date();
 
   const channels = await prisma.channel.findMany({
+    where: opts.includeStealth ? undefined : { stealth: false },
     orderBy: { number: "asc" },
     select: {
       id: true,

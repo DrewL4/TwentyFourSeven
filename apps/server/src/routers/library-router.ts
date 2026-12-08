@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ORPCError } from "@orpc/server";
-import { publicProcedure } from "../lib/orpc";
+import { adminProcedure, managerProcedure } from "../lib/orpc";
 import { prisma } from "../lib/prisma";
 import { toPublicServer } from "../lib/media-server-public";
 import {
@@ -26,7 +26,7 @@ const statsInputSchema = z.object({
 });
 
 export const libraryRouter = {
-  stats: publicProcedure
+  stats: managerProcedure
     .input(statsInputSchema)
     .handler(async ({ input }) => {
       const sourceType = await activeSourceType();
@@ -57,7 +57,7 @@ export const libraryRouter = {
       };
     }),
 
-  debug: publicProcedure.handler(async () => {
+  debug: adminProcedure.handler(async () => {
     if (process.env.NODE_ENV === "production") {
       throw new ORPCError("NOT_FOUND", {
         message: "Library debug is disabled in production",
@@ -99,7 +99,7 @@ export const libraryRouter = {
     };
   }),
 
-  shows: publicProcedure
+  shows: managerProcedure
     .input(
       z.object({
         libraryId: z.string().optional(),
@@ -153,7 +153,7 @@ export const libraryRouter = {
       return { items: rows, total, limit, offset: skip };
     }),
 
-  movies: publicProcedure
+  movies: managerProcedure
     .input(
       z.object({
         libraryId: z.string().optional(),
@@ -184,7 +184,7 @@ export const libraryRouter = {
       return { items: rows, total, limit, offset: skip };
     }),
 
-  search: publicProcedure
+  search: managerProcedure
     .input(
       z.object({
         query: z.string(),
@@ -234,7 +234,7 @@ export const libraryRouter = {
       return { shows, movies, limit: lim };
     }),
 
-  episodes: publicProcedure
+  episodes: managerProcedure
     .input(
       z.object({
         showId: z.string(),
@@ -255,7 +255,7 @@ export const libraryRouter = {
       });
     }),
 
-  collections: publicProcedure
+  collections: managerProcedure
     .input(
       z.object({
         search: z.string().optional(),
@@ -280,7 +280,7 @@ export const libraryRouter = {
       return result.slice(offset, offset + limit);
     }),
 
-  showsByIds: publicProcedure
+  showsByIds: managerProcedure
     .input(z.object({ ids: z.array(z.string()).max(500) }))
     .handler(async ({ input }) => {
       if (!input.ids.length) {

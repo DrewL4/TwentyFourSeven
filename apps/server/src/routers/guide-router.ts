@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { publicProcedure } from "../lib/orpc";
+import { protectedProcedure, seesStealthChannels } from "../lib/orpc";
 import { prisma } from "../lib/prisma";
 import {
   getProgramsInWindow,
@@ -7,7 +7,7 @@ import {
 } from "../lib/program-queries";
 
 export const guideRouter = {
-  current: publicProcedure
+  current: protectedProcedure
     .input(
       z
         .object({
@@ -16,7 +16,7 @@ export const guideRouter = {
         })
         .optional(),
     )
-    .handler(async ({ input }) => {
+    .handler(async ({ input, context }) => {
       const settings = await prisma.settings.findUnique({
         where: { id: "singleton" },
       });
@@ -33,17 +33,18 @@ export const guideRouter = {
         start: startWindow,
         end: endTime,
         include: guideProgramInclude,
+        excludeStealth: !(await seesStealthChannels(context)),
       });
     }),
 
-  channel: publicProcedure
+  channel: protectedProcedure
     .input(
       z.object({
         channelId: z.string(),
         hours: z.number().default(12),
       }),
     )
-    .handler(async ({ input }) => {
+    .handler(async ({ input, context }) => {
       const now = new Date();
       const endTime = new Date(now.getTime() + input.hours * 60 * 60 * 1000);
 
@@ -52,6 +53,7 @@ export const guideRouter = {
         end: endTime,
         channelIds: [input.channelId],
         include: guideProgramInclude,
+        excludeStealth: !(await seesStealthChannels(context)),
       });
     }),
 } as const;

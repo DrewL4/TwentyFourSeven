@@ -66,10 +66,15 @@ export async function getProgramsInWindow(args: {
   end: Date;
   channelIds?: string[];
   include?: Prisma.ProgramInclude;
+  /** Leave out programs on stealth channels (viewers). */
+  excludeStealth?: boolean;
 }) {
   const where: Prisma.ProgramWhereInput = {
     startTime: { gte: args.start, lte: args.end },
   };
+  if (args.excludeStealth) {
+    where.channel = { stealth: false };
+  }
   if (args.channelIds?.length) {
     where.channelId = { in: args.channelIds };
   }

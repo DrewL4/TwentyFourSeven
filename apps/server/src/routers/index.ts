@@ -1,8 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
-import { adminProcedure, managerProcedure, protectedProcedure, publicProcedure } from "../lib/orpc";
+import { adminProcedure, assertChannelVisible, managerProcedure, protectedProcedure, publicProcedure, seesStealthChannels } from "../lib/orpc";
 import { prisma } from "../lib/prisma";
-import { isAdmin, redactSettingsSecrets, requireAdminAsync } from "../lib/admin-auth";
+import { requireAdminAsync } from "../lib/admin-auth";
 import { viewingHistoryService } from "../lib/viewing-history-service";
 import { buildChannelsListSummary, getChannelLineup, getChannelShowEpisodes } from "../lib/channel-queries";
 import { guideRouter } from "./guide-router";
@@ -75,12 +75,13 @@ export const appRouter = {
 
   // Channel Management
   channels: {
-    list: publicProcedure.handler(async () => {
-      return buildChannelsListSummary();
+    // Signed-in users; viewers never see stealth channels.
+    list: protectedProcedure.handler(async ({ context }) => {
+      return buildChannelsListSummary({ includeStealth: await seesStealthChannels(context) });
     }),
 
-    listSummary: publicProcedure.handler(async () => {
-      return buildChannelsListSummary();
+    listSummary: protectedProcedure.handler(async ({ context }) => {
+      return buildChannelsListSummary({ includeStealth: await seesStealthChannels(context) });
     }),
 
     createFromCollections: managerProcedure
@@ -233,7 +234,8 @@ export const appRouter = {
         return { preview: false, results };
       }),
 
-    get: publicProcedure
+    // Channel details and lineups are for the Channels page (Managers and Admins).
+    get: managerProcedure
       .input(
         z.object({
           id: z.string(),
@@ -290,13 +292,13 @@ export const appRouter = {
         });
       }),
 
-    getLineup: publicProcedure
+    getLineup: managerProcedure
       .input(z.object({ id: z.string() }))
       .handler(async ({ input }) => {
         return getChannelLineup(input.id);
       }),
 
-    getShowEpisodes: publicProcedure
+    getShowEpisodes: managerProcedure
       .input(
         z.object({
           channelId: z.string(),
@@ -1205,20 +1207,22 @@ export const appRouter = {
 
   // Catchup / Timeshift
   catchup: {
-    getPrograms: publicProcedure
+    getPrograms: protectedProcedure
       .input(z.object({ channelNumber: z.number() }))
-      .handler(async ({ input }) => {
+      .handler(async ({ input, context }) => {
+        await assertChannelVisible(context, input.channelNumber);
         const { CatchupService } = await import('../lib/catchup-service');
         return await CatchupService.listCatchupPrograms(input.channelNumber);
       }),
 
-    getStreamInfo: publicProcedure
+    getStreamInfo: protectedProcedure
       .input(z.object({
         channelNumber: z.number(),
         time: z.string(), // ISO-8601
         programId: z.string().optional(),
       }))
-      .handler(async ({ input }) => {
+      .handler(async ({ input, context }) => {
+        await assertChannelVisible(context, input.channelNumber);
         const { CatchupService } = await import('../lib/catchup-service');
         const requestedTime = input.time ? new Date(input.time) : undefined;
         const resolved = await CatchupService.resolveCatchupRequest(
@@ -1245,9 +1249,10 @@ export const appRouter = {
         };
       }),
 
-    isAvailable: publicProcedure
+    isAvailable: protectedProcedure
       .input(z.object({ channelNumber: z.number() }))
-      .handler(async ({ input }) => {
+      .handler(async ({ input, context }) => {
+        await assertChannelVisible(context, input.channelNumber);
         const { CatchupService } = await import('../lib/catchup-service');
         const available = await CatchupService.isCatchupAvailable(input.channelNumber);
         return { available };
@@ -1297,7 +1302,7 @@ export const appRouter = {
       return { success: true, overlapsCleaned };
     }),
 
-    status: publicProcedure.handler(async () => {
+    status: managerProcedure.handler(async () => {
       const now = new Date();
       const futurePrograms = await prisma.program.count({
         where: {
@@ -1337,7 +1342,8 @@ export const appRouter = {
 
   // Settings Management
   settings: {
-        get: publicProcedure.handler(async ({ context }) => {
+    // Admins only: the Settings page (includes secrets such as the TMDB key).
+    get: adminProcedure.handler(async () => {
       let settings = await prisma.settings.findUnique({
         where: { id: "singleton" },
         include: { plexSettings: true }
@@ -1350,12 +1356,20 @@ export const appRouter = {
         });
       }
 
-      // Home and Guide read this as viewers too; only admins get secrets.
-      const userId = context.session?.user?.id;
-      if (userId && (await isAdmin(userId, prisma))) {
-        return { ...settings, tmdbKeyConfigured: Boolean(settings.tmdbApiKey) };
-      }
-      return redactSettingsSecrets(settings);
+      return { ...settings, tmdbKeyConfigured: Boolean(settings.tmdbApiKey) };
+    }),
+
+    // Any signed-in user: only what Home and the Guide show. No addresses, paths or keys.
+    viewer: protectedProcedure.handler(async () => {
+      const settings = await prisma.settings.findUnique({
+        where: { id: "singleton" },
+        select: { guideDays: true, catchupEnabled: true, hdhrActive: true },
+      });
+      return {
+        guideDays: settings?.guideDays ?? 3,
+        catchupEnabled: settings?.catchupEnabled ?? true,
+        hdhrActive: settings?.hdhrActive ?? false,
+      };
     }),
 
     update: adminProcedure
@@ -2062,56 +2076,8 @@ export const appRouter = {
     }
   },
 
-  // Streaming endpoints (these would normally handle video streaming)
+  // Playlists and guides are served at /media.m3u, /media.xml and the HDHomeRun paths.
   stream: {
-    channel: publicProcedure
-      .input(z.object({ channelNumber: z.number() }))
-      .handler(async ({ input }) => {
-        // This would normally return streaming URL or handle HLS/DASH
-        const channel = await prisma.channel.findUnique({
-          where: { number: input.channelNumber }
-        });
-        
-        if (!channel) {
-          throw new Error(`Channel ${input.channelNumber} not found`);
-        }
-        
-        return {
-          url: `/stream/channel/${input.channelNumber}.m3u8`,
-          channel
-        };
-      }),
-
-    m3u: publicProcedure.handler(async () => {
-      const channels = await prisma.channel.findMany({
-        where: { stealth: false },
-        orderBy: { number: 'asc' }
-      });
-
-      const baseUrl = process.env.BASE_URL || 'http://localhost:3000';
-      
-      let m3u = '#EXTM3U\n';
-      for (const channel of channels) {
-        m3u += `#EXTINF:-1 tvg-id="${channel.number}" tvg-name="${channel.name}"`;
-        if (channel.groupTitle) {
-          m3u += ` group-title="${channel.groupTitle}"`;
-        }
-        if (channel.icon) {
-          m3u += ` tvg-logo="${channel.icon}"`;
-        }
-        m3u += `,${channel.name}\n`;
-        m3u += `${baseUrl}/stream/channel/${channel.number}\n`;
-      }
-
-      return m3u;
-    }),
-
-    xmltv: publicProcedure.handler(async () => {
-      // Redirect to the actual XMLTV API endpoint which has full implementation
-      // This ensures consistency between router and API endpoints
-      return 'Please use /media.xml endpoint for complete XMLTV guide data';
-    }),
-
     validate: adminProcedure.handler(async () => {
       const { XmltvValidator } = await import('../lib/xmltv-validator');
       const report = await XmltvValidator.generateValidationReport();

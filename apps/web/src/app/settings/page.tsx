@@ -78,6 +78,7 @@ export default function SettingsPage() {
   const updateSettingsMutation = useMutation(orpc.settings.update.mutationOptions({
     onSuccess: (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: orpc.settings.get.queryOptions().queryKey });
+      queryClient.invalidateQueries({ queryKey: orpc.settings.viewer.queryOptions().queryKey });
       if (variables.tmdbApiKey !== undefined) {
         setTmdbApiKeyInput("");
         setShowTmdbApiKey(false);
