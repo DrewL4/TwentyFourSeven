@@ -697,6 +697,7 @@ export async function scanLocalMedia(): Promise<LocalScanState> {
     state.startedAt = new Date().toISOString();
     state.lastError = null;
     const counters = { probed: 0, skipped: 0, removed: 0 };
+    const before = await libraryCounts();
     try {
       if (settings && settings.localMediaEnabled === false) {
         state.folders = [];
@@ -734,11 +735,65 @@ export async function scanLocalMedia(): Promise<LocalScanState> {
     console.log(
       `[LocalMedia] scan done folders=${state.folders.length} probed=${counters.probed} unchanged=${counters.skipped} removed=${counters.removed}`,
     );
+    const after = await libraryCounts();
+    if (after && before && (after.movies !== before.movies || after.episodes !== before.episodes || after.shows !== before.shows)) {
+      await refreshChannelsAfterLocalChange(before, after);
+    }
     return getLocalScanState();
   })();
   return shared.inFlight;
 }
 
+
+
+type LibraryCounts = { movies: number; shows: number; episodes: number };
+
+async function libraryCounts(): Promise<LibraryCounts | null> {
+  try {
+    const [movies, shows, episodes] = await Promise.all([
+      prisma.mediaMovie.count(),
+      prisma.mediaShow.count(),
+      prisma.mediaEpisode.count(),
+    ]);
+    return { movies, shows, episodes };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Local files changed (new movie, new episode, new YouTube video or channel,
+ * or a Youtarr video reclassified from movie to episode). Plex syncs already
+ * run channel automation afterwards; local scans now do the same, and channels
+ * that play a changed show get their upcoming schedule rebuilt so the new
+ * episodes are in the guide without anyone pressing anything.
+ */
+async function refreshChannelsAfterLocalChange(before: LibraryCounts, after: LibraryCounts): Promise<void> {
+  try {
+    const { channelAutomationService } = await import("../channel-automation-service");
+    await channelAutomationService.processAutomatedChannels();
+  } catch (e) {
+    console.error("[LocalMedia] channel automation after scan failed:", (e as Error).message);
+  }
+  try {
+    const { programmingService } = await import("../programming-service");
+    const channels = await prisma.channel.findMany({
+      where: {
+        OR: [
+          { channelShows: { some: { show: { library: { server: { type: "LOCAL" } } } } } },
+          { channelMovies: { some: { movie: { library: { server: { type: "LOCAL" } } } } } },
+        ],
+      },
+      select: { id: true },
+    });
+    for (const c of channels) await programmingService.generateProgramsForChannel(c.id);
+    console.log(
+      `[LocalMedia] library changed movies ${before.movies}->${after.movies}, shows ${before.shows}->${after.shows}, episodes ${before.episodes}->${after.episodes}; refreshed ${channels.length} channel(s)`,
+    );
+  } catch (e) {
+    console.error("[LocalMedia] programming refresh after scan failed:", (e as Error).message);
+  }
+}
 
 export function startLocalMediaScheduler(): void {
   if (shared.timer) return;
