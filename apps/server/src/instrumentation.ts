@@ -7,8 +7,11 @@ export async function register() {
     const { warmFfmpegCapabilities, warmFfmpegToneMap } = await import('./lib/ffmpeg-capabilities');
     void warmFfmpegCapabilities();
     void warmFfmpegToneMap();
-    const { initSqlitePragmas } = await import('./lib/prisma');
+    const { initSqlitePragmas, rawPrisma } = await import('./lib/prisma');
     await initSqlitePragmas();
+    // Seal stored secrets that are still plain text (idempotent; counts only in the log).
+    const { runSecretMigration } = await import('./lib/secret-migration');
+    await runSecretMigration(rawPrisma);
     const { StartupService } = await import('./lib/startup');
     await StartupService.initialize();
     

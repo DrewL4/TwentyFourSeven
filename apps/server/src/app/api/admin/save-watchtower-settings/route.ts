@@ -1,7 +1,6 @@
 import { guardAdminRoute } from '@/lib/admin-route-guard';
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { WatchTowerService } from "@/lib/watchtower-service";
 
 export async function POST(request: NextRequest) {
   const denied = await guardAdminRoute(request);
@@ -24,13 +23,11 @@ export async function POST(request: NextRequest) {
       where: { id: "singleton" }
     });
 
-    // Encrypt the password if provided
+    // Sealed at rest by the secret-fields extension. A blank field keeps the stored password.
     let encryptedPassword = "";
     if (watchTowerPassword) {
-      const watchTowerService = WatchTowerService.getInstance();
-      encryptedPassword = watchTowerService.encryptPassword(watchTowerPassword);
+      encryptedPassword = watchTowerPassword;
     } else if (settings?.watchTowerPassword) {
-      // Keep existing password if no new password provided
       encryptedPassword = settings.watchTowerPassword;
     }
 

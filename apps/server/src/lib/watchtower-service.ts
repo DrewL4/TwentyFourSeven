@@ -1,6 +1,5 @@
 import { prisma } from "@/lib/prisma";
 import { importWatchTowerUser } from "./import-watchtower-user";
-import { createCipheriv, createDecipheriv, randomBytes } from "crypto";
 
 interface WatchTowerSettings {
   watchTowerEnabled: boolean;
@@ -12,26 +11,8 @@ interface WatchTowerSettings {
   watchTowerLastSync: Date | null;
 }
 
-// Simple encryption for passwords (use environment variable in production)
-const ENCRYPTION_KEY = process.env.ENCRYPTION_KEY || 'twentyfourseven-secret-key-12345';
-const ALGORITHM = 'aes-256-cbc';
-
-function encryptPassword(password: string): string {
-  const iv = randomBytes(16);
-  const cipher = createCipheriv(ALGORITHM, Buffer.from(ENCRYPTION_KEY), iv);
-  let encrypted = cipher.update(password, 'utf8', 'hex');
-  encrypted += cipher.final('hex');
-  return iv.toString('hex') + ':' + encrypted;
-}
-
-function decryptPassword(encryptedPassword: string): string {
-  const [ivHex, encrypted] = encryptedPassword.split(':');
-  const iv = Buffer.from(ivHex, 'hex');
-  const decipher = createDecipheriv(ALGORITHM, Buffer.from(ENCRYPTION_KEY), iv);
-  let decrypted = decipher.update(encrypted, 'hex', 'utf8');
-  decrypted += decipher.final('utf8');
-  return decrypted;
-}
+// watchTowerPassword is sealed at rest by the Prisma secret-fields extension (lib/secret-fields.ts):
+// it is stored sealed and read back as plain text, including rows written in the old AES-CBC format.
 
 export class WatchTowerService {
   private static instance: WatchTowerService;
@@ -61,21 +42,6 @@ export class WatchTowerService {
       watchTowerSyncInterval: settings.watchTowerSyncInterval,
       watchTowerLastSync: settings.watchTowerLastSync,
     };
-  }
-
-  // Encrypt password for storage
-  encryptPassword(password: string): string {
-    return encryptPassword(password);
-  }
-
-  // Decrypt password for API calls
-  decryptPassword(encryptedPassword: string): string | null {
-    try {
-      return decryptPassword(encryptedPassword);
-    } catch (error) {
-      console.error('Failed to decrypt password:', error);
-      return null;
-    }
   }
 
   async loginToWatchTower(url: string, username: string, password: string) {
@@ -128,8 +94,8 @@ export class WatchTowerService {
       throw new Error("WatchTower is not configured");
     }
 
-    // Decrypt password for API calls
-    const decryptedPassword = this.decryptPassword(settings.watchTowerPassword);
+    // Read back as plain text by the secret-fields extension ("" when it cannot be opened).
+    const decryptedPassword = settings.watchTowerPassword;
     if (!decryptedPassword) {
       throw new Error("Failed to decrypt WatchTower password. Please re-configure your WatchTower settings.");
     }

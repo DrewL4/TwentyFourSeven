@@ -52,7 +52,7 @@ test("scheduled sync imports active TV users, then updates them on the next run"
       watchTowerEnabled: true,
       watchTowerUrl: "http://wt.invalid",
       watchTowerUsername: "sync",
-      watchTowerPassword: svc.encryptPassword("not-a-real-password"),
+      watchTowerPassword: "not-a-real-password", // sealed at rest by the secret-fields extension
     } as any,
   });
 
