@@ -25,10 +25,11 @@ export const auth = betterAuth({
     crossSubDomainCookies: {
       enabled: false
     },
-    useSecureCookies: false, // Allow cookies over HTTP in development
+    // Keeps the cookie name without the __Secure- prefix, so the same sign-in works over HTTPS
+    // and plain HTTP on the home network. `Secure` is added per request over HTTPS (lib/auth-cookies.ts).
+    useSecureCookies: false,
     defaultCookieAttributes: {
-      sameSite: "lax", // Allow cross-origin cookies
-      secure: false, // Allow cookies over HTTP in development
+      sameSite: "lax",
       httpOnly: true,
     }
   },

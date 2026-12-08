@@ -6,6 +6,7 @@ import { clientAddress } from '@/lib/link-security';
 import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import { auth } from '@/lib/auth';
+import { addSecureAttribute, isHttpsRequest } from '@/lib/auth-cookies';
 import { startSessionForExistingUser } from '@/lib/wt-sso-session';
 import { prisma } from '@/lib/prisma';
 import { sealWatchTowerToken } from '@/lib/wt-user-token';
@@ -399,12 +400,11 @@ export async function POST(request: NextRequest) {
       redirectTo: '/'
     });
 
-    // Copy any Set-Cookie headers Better-Auth produced (these are already signed)
-    signInResponse.headers.forEach((value, key) => {
-      if (key.toLowerCase() === 'set-cookie') {
-        response.headers.append('set-cookie', value);
-      }
-    });
+    // Copy the Set-Cookie headers Better-Auth produced (already signed); Secure when over HTTPS.
+    const https = isHttpsRequest(request.headers, request.url);
+    for (const cookie of signInResponse.headers.getSetCookie()) {
+      response.headers.append('set-cookie', https ? addSecureAttribute(cookie) : cookie);
+    }
 
     
     return response;
