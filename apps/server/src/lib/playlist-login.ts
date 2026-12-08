@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { openSealedLogin, sealLogin } from "./link-security";
+import { integrationTokenMatches } from "./integration-token";
 
 /**
  * Playlist logins for TV apps (Xtream Codes, M3U, XMLTV, HDHomeRun).
@@ -34,7 +35,7 @@ export function pickLocalLogin(rows: LocalLoginRow[], login: Login): LocalLoginR
   const matches = rows.filter((r) => {
     if (r.username.toLowerCase() !== want) return false;
     const stored = openSealedLogin(r.passwordSealed);
-    return !!stored && stored.username.toLowerCase() === want && stored.password === login.password;
+    return !!stored && stored.username.toLowerCase() === want && integrationTokenMatches(login.password, stored.password);
   });
   if (matches.length === 0) return null;
   const exact = matches.find((r) => r.username === login.username);

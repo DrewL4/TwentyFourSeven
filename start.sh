@@ -242,6 +242,8 @@ NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-}
 PUID=${PUID:-99}
 PGID=${PGID:-100}
 EOF
+# Holds the auth secret: readable by the app (root) only.
+chmod 600 /app/apps/server/.env
 
 echo "Environment files created successfully"
 

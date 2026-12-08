@@ -205,7 +205,6 @@ export class WatchTowerHubService {
           watchTowerUsername: userData.username,
           role: mapWtRole(userData),
           isActive: hasAccess, // Set to false if expired (will block login)
-          password: `watchtower_sso_${Date.now()}`, // Placeholder
           emailVerified: true,
           createdAt: new Date(),
           updatedAt: new Date(),

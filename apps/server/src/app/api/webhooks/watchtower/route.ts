@@ -22,7 +22,6 @@ export async function POST(request: NextRequest) {
 
     if (!signature) {
       console.error('[Webhook] Missing webhook signature');
-      console.log('[Webhook] Request body preview:', body.substring(0, 200));
       return NextResponse.json(
         { error: 'Missing webhook signature' },
         { status: 401 }
