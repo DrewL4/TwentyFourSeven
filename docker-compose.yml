@@ -29,6 +29,7 @@ services:
       
       # Video folders inside the container (optional; /movies and /tv are used by default)
       # - LOCAL_MEDIA_PATHS=/movies,/tv
+      # - LOCAL_WATCH=false   # default on: new files are picked up ~30 s after a folder goes quiet; false = hourly rescan only
       # Where YouTube downloads go (needs a writable folder; /tv and /movies are read-only)
       # - YOUTUBE_DOWNLOAD_DIR=/youtube
 

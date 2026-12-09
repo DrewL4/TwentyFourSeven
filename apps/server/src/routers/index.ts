@@ -1478,6 +1478,7 @@ export const appRouter = {
           const data = { localMediaPaths: kept.join(", "), localMediaEnabled: true };
           await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", ...data }, update: data });
           const { scanLocalMedia } = await import('../lib/local-media/scanner');
+          void import('../lib/local-media/watcher').then((m) => m.rearmLocalWatch()).catch(() => undefined);
           await Promise.race([scanLocalMedia(), new Promise((r) => setTimeout(r, 3000))]);
           return mediaSourceStatus();
         }),
@@ -1498,6 +1499,7 @@ export const appRouter = {
           if (input.enabled !== undefined) data.localMediaEnabled = input.enabled;
           await prisma.settings.upsert({ where: { id: "singleton" }, create: { id: "singleton", ...data }, update: data });
           const { scanLocalMedia } = await import('../lib/local-media/scanner');
+          void import('../lib/local-media/watcher').then((m) => m.rearmLocalWatch()).catch(() => undefined);
           await Promise.race([scanLocalMedia(), new Promise((r) => setTimeout(r, 3000))]);
           return mediaSourceStatus();
         }),

@@ -80,6 +80,7 @@ Open **Settings**. The first card asks **Where should TwentyFourSeven get your v
   - Unraid system shares (`appdata`, `system`, `domains`, `isos`) and hidden folders are never shown.
   - If TFS says it **can't see your video folders yet**, the container has no media path. The card shows the Unraid steps: **Docker** tab → **TwentyFourSeven** → **Edit** → **Add another Path, Port, Variable, Label or Device** → Container Path `/media`, Host Path `/mnt/user/Media` (or `/mnt/user`), Access Mode **Read Only** → **Add** → **Apply**.
   - The status line then tells you what it found, for example *Found 1,234 movies and 456 shows*, or what to fix.
+  - **New files show up on their own.** TFS watches your folders; about 30 seconds after a folder goes quiet (and a file has stopped growing) it rescans and updates channels. Partial downloads (`.part`, `.ytdl`, `.tmp`) are ignored. It also checks folder times every 5 minutes and rescans hourly, because changes made over SMB or from another computer can slip past live watching on Unraid. Set `LOCAL_WATCH=false` to turn watching off.
 - **Plex**: connect Plex under **Settings → Plex** first, then pick Plex.
 
 You can switch any time. Channels keep their shows and movies: TFS finds the same title in the other source. Anything it can't find is listed and keeps playing from the old source.

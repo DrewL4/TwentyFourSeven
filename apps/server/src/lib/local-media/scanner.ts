@@ -221,6 +221,13 @@ async function expandRoots(roots: string[]): Promise<string[]> {
   return out;
 }
 
+/** The folders a scan reads right now (empty when local files are switched off). */
+export async function currentScanRoots(): Promise<string[]> {
+  const settings = await prisma.settings.findUnique({ where: { id: "singleton" } });
+  if (settings && settings.localMediaEnabled === false) return [];
+  return expandRoots(configuredLocalRoots(settings?.localMediaPaths));
+}
+
 export async function ensureLocalServer() {
   const existing = await prisma.mediaServer.findFirst({ where: { type: "LOCAL" } });
   if (existing) return existing;
@@ -739,6 +746,8 @@ export async function scanLocalMedia(): Promise<LocalScanState> {
     if (after && before && (after.movies !== before.movies || after.episodes !== before.episodes || after.shows !== before.shows)) {
       await refreshChannelsAfterLocalChange(before, after);
     }
+    // Folder list may have changed (Settings, a folder that got its first videos): re-arm the watchers.
+    void import("./watcher").then((m) => m.rearmLocalWatch()).catch(() => undefined);
     return getLocalScanState();
   })();
   return shared.inFlight;
@@ -798,6 +807,7 @@ async function refreshChannelsAfterLocalChange(before: LibraryCounts, after: Lib
 export function startLocalMediaScheduler(): void {
   if (shared.timer) return;
   const minutes = Math.max(5, Number(process.env.LOCAL_MEDIA_SCAN_MINUTES) || 60);
+  void import("./watcher").then((m) => m.startLocalWatch()).catch((e) => console.error("[LocalMedia] folder watcher did not start:", (e as Error).message));
   setTimeout(() => void scanLocalMedia(), 5_000).unref?.();
   shared.timer = setInterval(() => void scanLocalMedia(), minutes * 60_000);
   shared.timer.unref?.();
