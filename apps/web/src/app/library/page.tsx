@@ -8,9 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import {
-  LibraryMediaCard,
-  LIBRARY_MEDIA_GRID_CLASS,
-} from "@/components/library/LibraryMediaCard";
+  LibraryGridSection,
+  type LibraryGridFilters,
+  type LibrarySort,
+} from "@/components/library/LibraryGridSection";
 import { LibraryActiveFilters } from "@/components/library/LibraryActiveFilters";
 import {
   LibraryStatsRow,
@@ -20,29 +21,17 @@ import {
 } from "@/components/library/LibraryStatsRow";
 import type { LibraryContentView } from "@/types/library-filters";
 import { Library, Plus, Video, Search, Loader2 } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { useDebounce } from "use-debounce";
 
-const PAGE_SIZE = 50;
 const SEARCH_MIN_LENGTH = 2;
 
-type LibraryListShow = {
-  id: string;
-  title: string;
-  year: number | null;
-  poster: string | null;
-  library: { id: string; name: string };
-  _count?: { episodes: number };
-  episodes?: unknown[];
-};
-
-type LibraryListMovie = {
-  id: string;
-  title: string;
-  year: number | null;
-  poster: string | null;
-  library: { id: string; name: string };
-};
+const SORT_OPTIONS: { value: LibrarySort; label: string }[] = [
+  { value: "title", label: "Title A–Z" },
+  { value: "added", label: "Recently added" },
+  { value: "year", label: "Newest first" },
+  { value: "rating", label: "Highest rated" },
+];
 
 type LibraryServerRow = {
   id: string;
@@ -57,29 +46,6 @@ type LibraryServerRow = {
   }[];
 };
 
-function getEpisodeCount(show: LibraryListShow): number {
-  return show._count?.episodes ?? show.episodes?.length ?? 0;
-}
-
-function ContentGridSkeleton({ titleWidth }: { titleWidth: string }) {
-  return (
-    <div>
-      <div className={`h-7 bg-muted rounded ${titleWidth} mb-3 animate-pulse`} />
-      <div className={LIBRARY_MEDIA_GRID_CLASS}>
-        {Array.from({ length: 18 }).map((_, i) => (
-          <div key={i} className="overflow-hidden rounded-md border border-border/50">
-            <div className="aspect-[2/3] bg-muted animate-pulse" />
-            <div className="px-2 py-1.5 space-y-1">
-              <div className="h-3 bg-muted rounded animate-pulse" />
-              <div className="h-2.5 bg-muted rounded w-2/3 animate-pulse" />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default function LibraryPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedSearch] = useDebounce(searchQuery, 300);
@@ -87,8 +53,12 @@ export default function LibraryPage() {
   const [selectedCollection, setSelectedCollection] = useState<string | null>(null);
   const [contentView, setContentView] = useState<LibraryContentView>("all");
   const [collectionsMenuOpen, setCollectionsMenuOpen] = useState(false);
-  const [showsLimit, setShowsLimit] = useState(PAGE_SIZE);
-  const [moviesLimit, setMoviesLimit] = useState(PAGE_SIZE);
+  const [sort, setSort] = useState<LibrarySort>("title");
+  const [genre, setGenre] = useState("");
+  const [counts, setCounts] = useState<Record<"show" | "movie", { total: number | null; loading: boolean }>>({
+    show: { total: null, loading: true },
+    movie: { total: null, loading: true },
+  });
   const contentRef = useRef<HTMLDivElement>(null);
 
   const isSearchMode = debouncedSearch.trim().length >= SEARCH_MIN_LENGTH;
@@ -117,44 +87,40 @@ export default function LibraryPage() {
   const showShowsSection = contentView === "all" || contentView === "shows";
   const showMoviesSection = contentView === "all" || contentView === "movies";
 
-  const showsQuery = useQuery({
-    ...orpc.library.shows.queryOptions({
-      input: {
-        libraryId: selectedLibrary || undefined,
-        collection: collectionFilter,
-        limit: showsLimit,
-        offset: 0,
-      },
+  const gridFilters: LibraryGridFilters = useMemo(
+    () => ({
+      libraryId: selectedLibrary || undefined,
+      search: isSearchMode ? debouncedSearch.trim() : undefined,
+      collection: collectionFilter,
+      genre: genre || undefined,
+      sort,
     }),
-    ...HEAVY_QUERY_OPTIONS,
-    enabled: !isSearchMode && showShowsSection,
-  });
+    [selectedLibrary, isSearchMode, debouncedSearch, collectionFilter, genre, sort],
+  );
 
-  const moviesQuery = useQuery({
-    ...orpc.library.movies.queryOptions({
-      input: {
-        libraryId: selectedLibrary || undefined,
-        collection: collectionFilter,
-        limit: moviesLimit,
-        offset: 0,
-      },
-    }),
-    ...HEAVY_QUERY_OPTIONS,
-    enabled: !isSearchMode && showMoviesSection,
+  const showGenresQuery = useQuery({
+    ...orpc.library.genres.queryOptions({ input: { kind: "show", libraryId: selectedLibrary || undefined } }),
+    ...LIBRARY_LIST_OPTIONS,
+    enabled: showShowsSection,
   });
+  const movieGenresQuery = useQuery({
+    ...orpc.library.genres.queryOptions({ input: { kind: "movie", libraryId: selectedLibrary || undefined } }),
+    ...LIBRARY_LIST_OPTIONS,
+    enabled: showMoviesSection,
+  });
+  const genreOptions = useMemo(() => {
+    const merged = new Map<string, number>();
+    for (const g of [...(showShowsSection ? showGenresQuery.data ?? [] : []), ...(showMoviesSection ? movieGenresQuery.data ?? [] : [])]) {
+      merged.set(g.name, (merged.get(g.name) ?? 0) + g.count);
+    }
+    return [...merged.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [showGenresQuery.data, movieGenresQuery.data, showShowsSection, showMoviesSection]);
 
-  const searchQueryResult = useQuery({
-    ...orpc.library.search.queryOptions({
-      input: {
-        query: debouncedSearch.trim(),
-        libraryId: selectedLibrary || undefined,
-        collection: collectionFilter,
-        limit: 200,
-      },
-    }),
-    ...HEAVY_QUERY_OPTIONS,
-    enabled: isSearchMode,
-  });
+  const handleCount = useCallback((kind: "show" | "movie", total: number | null, loading: boolean) => {
+    setCounts((prev) =>
+      prev[kind].total === total && prev[kind].loading === loading ? prev : { ...prev, [kind]: { total, loading } },
+    );
+  }, []);
 
   const collectionsQuery = useQuery({
     ...orpc.library.collections.queryOptions({
@@ -167,10 +133,8 @@ export default function LibraryPage() {
       (statsQuery.data?.collectionCount ?? 0) > 0,
   });
 
-  const resetPagination = useCallback(() => {
-    setShowsLimit(PAGE_SIZE);
-    setMoviesLimit(PAGE_SIZE);
-  }, []);
+  // Paging restarts on its own: each filter combination is its own query.
+  const resetPagination = useCallback(() => {}, []);
 
   const handleContentViewChange = useCallback(
     (view: LibraryContentView) => {
@@ -206,6 +170,7 @@ export default function LibraryPage() {
     setSelectedLibrary("");
     setSelectedCollection(null);
     setContentView("all");
+    setGenre("");
     resetPagination();
   }, [resetPagination]);
 
@@ -244,33 +209,14 @@ export default function LibraryPage() {
   const selectedLibraryName =
     allLibraries.find((lib) => lib.id === selectedLibrary)?.name ?? "";
 
-  const browseShows = (showsQuery.data?.items ?? []) as LibraryListShow[];
-  const browseMovies = (moviesQuery.data?.items ?? []) as LibraryListMovie[];
-  const searchShows = (searchQueryResult.data?.shows ?? []) as LibraryListShow[];
-  const searchMovies = (searchQueryResult.data?.movies ?? []) as LibraryListMovie[];
-
-  const shows = isSearchMode
-    ? searchShows
-    : browseShows;
-  const movies = isSearchMode
-    ? searchMovies
-    : browseMovies;
-
-  const visibleShows = showShowsSection ? shows : [];
-  const visibleMovies = showMoviesSection ? movies : [];
-
-  const totalShows = isSearchMode ? shows.length : (showsQuery.data?.total ?? 0);
-  const totalMovies = isSearchMode ? movies.length : (moviesQuery.data?.total ?? 0);
-  const hasMoreShows = !isSearchMode && shows.length < totalShows;
-  const hasMoreMovies = !isSearchMode && movies.length < totalMovies;
-
-  const showsLoading = isSearchMode ? searchQueryResult.isLoading : showsQuery.isLoading;
-  const moviesLoading = isSearchMode ? searchQueryResult.isLoading : moviesQuery.isLoading;
-
-  const hasError =
-    statsQuery.error ||
-    serversQuery.error ||
-    (isSearchMode ? searchQueryResult.error : showsQuery.error || moviesQuery.error);
+  const hasError = statsQuery.error || serversQuery.error;
+  const sectionsLoading =
+    (showShowsSection && counts.show.loading) || (showMoviesSection && counts.movie.loading);
+  const nothingFound =
+    !sectionsLoading &&
+    (!showShowsSection || counts.show.total === 0) &&
+    (!showMoviesSection || counts.movie.total === 0);
+  const gridMode = contentView === "all" ? "preview" : "full";
 
   if (hasError) {
     return (
@@ -299,12 +245,6 @@ export default function LibraryPage() {
               onClick={() => {
                 statsQuery.refetch();
                 serversQuery.refetch();
-                if (isSearchMode) {
-                  searchQueryResult.refetch();
-                } else {
-                  showsQuery.refetch();
-                  moviesQuery.refetch();
-                }
               }}
             >
               Try Again
@@ -402,6 +342,31 @@ export default function LibraryPage() {
                 </option>
               ))}
             </select>
+            <select
+              value={genre}
+              onChange={(e) => setGenre(e.target.value)}
+              className="tfs-field h-10 min-h-11 w-full rounded-lg border px-3 text-sm sm:w-auto md:min-h-0"
+              aria-label="Genre"
+            >
+              <option value="">All Genres</option>
+              {genreOptions.map(([name, count]) => (
+                <option key={name} value={name}>
+                  {name} ({count})
+                </option>
+              ))}
+            </select>
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as LibrarySort)}
+              className="tfs-field h-10 min-h-11 w-full rounded-lg border px-3 text-sm sm:w-auto md:min-h-0"
+              aria-label="Sort"
+            >
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
           </div>
 
 
@@ -413,93 +378,25 @@ export default function LibraryPage() {
             </p>
           )}
 
-          {showShowsSection && (showsLoading ? (
-            <ContentGridSkeleton titleWidth="w-32" />
-          ) : (
-            visibleShows.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-lg font-semibold">TV Shows</h2>
-                  <span className="text-sm text-muted-foreground">
-                    {isSearchMode
-                      ? `${visibleShows.length} result${visibleShows.length === 1 ? "" : "s"}`
-                      : `Showing ${visibleShows.length} of ${totalShows}`}
-                  </span>
-                </div>
-                <div className={LIBRARY_MEDIA_GRID_CLASS}>
-                  {visibleShows.map((show, index) => {
-                    const yearPart = show.year ? `${show.year}` : "";
-                    const episodePart = `${getEpisodeCount(show)} ep`;
-                    const subtitle = [yearPart, episodePart].filter(Boolean).join(" · ");
+          {showShowsSection && (
+            <LibraryGridSection
+              kind="show"
+              filters={gridFilters}
+              mode={gridMode}
+              onSeeAll={() => handleContentViewChange("shows")}
+              onCount={handleCount}
+            />
+          )}
 
-                    return (
-                      <LibraryMediaCard
-                        key={show.id}
-                        id={show.id}
-                        title={show.title}
-                        poster={show.poster}
-                        type="show"
-                        subtitle={subtitle || show.library?.name}
-                        priority={index < 8}
-                      />
-                    );
-                  })}
-                </div>
-                {hasMoreShows && (
-                  <div className="mt-4 flex justify-center">
-                    <Button
-                      variant="outline"
-                      onClick={() => setShowsLimit((l) => l + PAGE_SIZE)}
-                      disabled={showsQuery.isFetching}
-                    >
-                      {showsQuery.isFetching ? "Loading…" : "Load more"}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )
-          ))}
-
-          {showMoviesSection && (moviesLoading ? (
-            <ContentGridSkeleton titleWidth="w-24" />
-          ) : (
-            visibleMovies.length > 0 && (
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h2 className="text-lg font-semibold">Movies</h2>
-                  <span className="text-sm text-muted-foreground">
-                    {isSearchMode
-                      ? `${visibleMovies.length} result${visibleMovies.length === 1 ? "" : "s"}`
-                      : `Showing ${visibleMovies.length} of ${totalMovies}`}
-                  </span>
-                </div>
-                <div className={LIBRARY_MEDIA_GRID_CLASS}>
-                  {visibleMovies.map((movie, index) => (
-                    <LibraryMediaCard
-                      key={movie.id}
-                      id={movie.id}
-                      title={movie.title}
-                      poster={movie.poster}
-                      type="movie"
-                      subtitle={movie.year ? String(movie.year) : movie.library?.name}
-                      priority={index < 8}
-                    />
-                  ))}
-                </div>
-                {hasMoreMovies && (
-                  <div className="mt-4 flex justify-center">
-                    <Button
-                      variant="outline"
-                      onClick={() => setMoviesLimit((l) => l + PAGE_SIZE)}
-                      disabled={moviesQuery.isFetching}
-                    >
-                      {moviesQuery.isFetching ? "Loading…" : "Load more"}
-                    </Button>
-                  </div>
-                )}
-              </div>
-            )
-          ))}
+          {showMoviesSection && (
+            <LibraryGridSection
+              kind="movie"
+              filters={gridFilters}
+              mode={gridMode}
+              onSeeAll={() => handleContentViewChange("movies")}
+              onCount={handleCount}
+            />
+          )}
 
           {stats.collectionCount > 0 && (
             <div>
@@ -537,23 +434,20 @@ export default function LibraryPage() {
           )}
           </div>
 
-          {!showsLoading &&
-            !moviesLoading &&
-            visibleShows.length === 0 &&
-            visibleMovies.length === 0 &&
-            allLibraries.length > 0 && (
+          {nothingFound && allLibraries.length > 0 && (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-16">
                   <Video className="w-16 h-16 text-muted-foreground mb-4" />
                   <h3 className="text-xl font-semibold mb-2">No Content Found</h3>
                   <p className="text-muted-foreground text-center mb-6 max-w-md">
-                    {searchQuery || selectedLibrary || selectedCollection || contentView !== "all"
+                    {searchQuery || selectedLibrary || selectedCollection || genre || contentView !== "all"
                       ? "No shows or movies match your current filters. Try adjusting or clearing them."
                       : "Your video source is set up but nothing has been found yet. Check Settings for a status message."}
                   </p>
                   {(searchQuery ||
                     selectedLibrary ||
                     selectedCollection ||
+                    genre ||
                     contentView !== "all") && (
                     <Button onClick={clearAllFilters}>Clear Filters</Button>
                   )}

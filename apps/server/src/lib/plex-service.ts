@@ -1,6 +1,7 @@
 import { plexKeySegment } from "./plex-keys";
 import { PlexAPI, type PlexCheckResult } from './plex';
 import { parsePlexGuids } from './plex-guid';
+import { plexEpisodeExtraFields, plexExtraFields } from './plex-metadata';
 import { prisma } from './prisma';
 import type { MediaServer, MediaLibrary } from '../../prisma/generated/client';
 
@@ -383,6 +384,7 @@ export class PlexService {
             actors: JSON.stringify(movie.Role?.map(r => r.tag) || []),
             countries: JSON.stringify(movie.Country?.map(c => c.tag) || []),
             collections: JSON.stringify(movie.Collection?.map((co) => co.tag) || []),
+            ...plexExtraFields(movie),
             tmdbId,
             imdbId,
           },
@@ -404,6 +406,7 @@ export class PlexService {
             actors: JSON.stringify(movie.Role?.map(r => r.tag) || []),
             countries: JSON.stringify(movie.Country?.map(c => c.tag) || []),
             collections: JSON.stringify(movie.Collection?.map((co) => co.tag) || []),
+            ...plexExtraFields(movie),
             tmdbId,
             imdbId,
           }
@@ -488,7 +491,8 @@ export class PlexService {
             writers: JSON.stringify(show.Writer?.map(w => w.tag) || []),
             actors: JSON.stringify(show.Role?.map(r => r.tag) || []),
             countries: JSON.stringify(show.Country?.map(c => c.tag) || []),
-            collections: JSON.stringify(((show as any).Collection?.map((co:any) => co.tag)) || [])
+            collections: JSON.stringify(((show as any).Collection?.map((co:any) => co.tag)) || []),
+            ...plexExtraFields(show)
           },
           create: {
             libraryId: library.id,
@@ -506,7 +510,8 @@ export class PlexService {
             writers: JSON.stringify(show.Writer?.map(w => w.tag) || []),
             actors: JSON.stringify(show.Role?.map(r => r.tag) || []),
             countries: JSON.stringify(show.Country?.map(c => c.tag) || []),
-            collections: JSON.stringify(((show as any).Collection?.map((co:any) => co.tag)) || [])
+            collections: JSON.stringify(((show as any).Collection?.map((co:any) => co.tag)) || []),
+            ...plexExtraFields(show)
           }
         });
 
@@ -576,7 +581,8 @@ export class PlexService {
               duration: episode.duration || 0,
               seasonNumber: episode.parentIndex || 1,
               episodeNumber: episode.index || 1,
-              thumb: episode.thumb && server.token ? plex.getThumbnailUrl(server.url, server.token, episode.thumb) : null
+              thumb: episode.thumb && server.token ? plex.getThumbnailUrl(server.url, server.token, episode.thumb) : null,
+              ...plexEpisodeExtraFields(episode)
             },
             create: {
               showId: show.id,
@@ -586,6 +592,7 @@ export class PlexService {
               seasonNumber: episode.parentIndex || 1,
               episodeNumber: episode.index || 1,
               thumb: episode.thumb && server.token ? plex.getThumbnailUrl(server.url, server.token, episode.thumb) : null,
+              ...plexEpisodeExtraFields(episode),
               ratingKey: episode.ratingKey
             }
           })

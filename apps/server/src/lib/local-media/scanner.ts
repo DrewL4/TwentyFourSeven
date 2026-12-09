@@ -10,13 +10,26 @@ import {
   isSeasonDir,
   isSkippedDir,
   parseEpisodeName,
-  parseMovieName,
   parseNfo,
   pickArtwork,
   IMAGE_EXTENSIONS,
   type NfoInfo,
 } from "./parse";
-import { detectYoutubeVideo, findInfoJson, infoJsonFields, nfoAired, parseDateStamp, type YoutubeVideo } from "./youtube-layout";
+import { detectYoutubeVideo, findInfoJson, infoJsonFields, parseDateStamp, type InfoJsonFields, type YoutubeVideo } from "./youtube-layout";
+import {
+  dateValue,
+  episodeRowData,
+  episodeThumb,
+  folderArtwork,
+  mergeGenres,
+  movieRowData,
+  parseProbeTags,
+  readProbeTags,
+  showRowData,
+  sidecarSignature,
+  youtubeEpisodeDetails,
+  type ProbeTags,
+} from "./metadata";
 
 /**
  * Local files source. TwentyFourSeven reads the same folders ESPG/Plex use
@@ -97,13 +110,13 @@ type ProbeResult = {
   durationMs: number | null;
 };
 
-export function probeFile(file: string): Promise<ProbeResult> {
+export function probeFile(file: string): Promise<ProbeResult & { tags: ProbeTags | null }> {
   return new Promise((resolve, reject) => {
     execFile(
       "ffprobe",
       [
         "-v", "error",
-        "-show_entries", "stream=codec_type,codec_name,channels,width,height,pix_fmt:format=duration",
+        "-show_entries", "stream=codec_type,codec_name,channels,width,height,pix_fmt:format=duration:format_tags",
         "-of", "json",
         file,
       ],
@@ -113,7 +126,7 @@ export function probeFile(file: string): Promise<ProbeResult> {
         try {
           const data = JSON.parse(stdout) as {
             streams?: Array<{ codec_type?: string; codec_name?: string; channels?: number; width?: number; height?: number; pix_fmt?: string }>;
-            format?: { duration?: string };
+            format?: { duration?: string; tags?: Record<string, unknown> };
           };
           const v = data.streams?.find((s) => s.codec_type === "video" && s.codec_name !== "mjpeg" && s.codec_name !== "png");
           const a = data.streams?.find((s) => s.codec_type === "audio");
@@ -126,6 +139,7 @@ export function probeFile(file: string): Promise<ProbeResult> {
             height: v?.height ?? null,
             pixFmt: v?.pix_fmt ?? null,
             durationMs: Number.isFinite(dur) && dur > 0 ? Math.round(dur * 1000) : null,
+            tags: parseProbeTags(data.format?.tags),
           });
         } catch (e) {
           reject(e);
@@ -168,17 +182,6 @@ async function walk(root: string): Promise<FoundVideo[]> {
   }
   await visit("", 0);
   return out;
-}
-
-async function readNfo(root: string, rel: string): Promise<{ info: NfoInfo; mtimeMs: number } | null> {
-  try {
-    const abs = path.join(root, rel);
-    const st = await fs.stat(abs);
-    if (st.size > 512 * 1024) return null;
-    return { info: parseNfo(await fs.readFile(abs, "utf8")), mtimeMs: Math.floor(st.mtimeMs) };
-  } catch {
-    return null;
-  }
 }
 
 function findCaseInsensitive(files: string[], name: string): string | undefined {
@@ -248,10 +251,9 @@ async function mapLimit<T>(items: T[], limit: number, fn: (item: T) => Promise<v
   );
 }
 
-const json = (v: string[]) => (v.length ? JSON.stringify(v) : null);
-
-
-type KnownItems = Map<string, { id: string; relPath: string; kind: string; size: number; mtimeMs: number; durationMs: number | null }>;
+type KnownRow = { id: string; relPath: string; kind: string; size: number; mtimeMs: number; durationMs: number | null; metaSig: string | null };
+type KnownItems = Map<string, KnownRow>;
+type Counters = { probed: number; skipped: number; removed: number; metaOnly?: number };
 
 async function readTextFile(abs: string, maxBytes: number): Promise<string | null> {
   try {
@@ -263,44 +265,147 @@ async function readTextFile(abs: string, maxBytes: number): Promise<string | nul
   }
 }
 
-type YoutubeMeta = { date: { y: number; m: number; d: number }; title: string | null; thumbRel: string | null };
+async function readNfoText(abs: string): Promise<NfoInfo | null> {
+  const text = await readTextFile(abs, 512 * 1024);
+  return text ? parseNfo(text) : null;
+}
 
-/** Upload date (.info.json, then .nfo aired/premiered, then file time) and title/thumbnail for one YouTube video. */
-async function youtubeMeta(root: string, v: FoundVideo, yt: YoutubeVideo): Promise<YoutubeMeta> {
+/**
+ * The video file itself is unchanged since the last scan (same size and time).
+ * Rows written before sidecar tracking stored max(video, nfo) time, so a stored
+ * time at or after the file's own also counts when no signature was kept yet.
+ */
+function videoUnchanged(prev: KnownRow | undefined, v: FoundVideo): prev is KnownRow {
+  if (!prev || !prev.durationMs || prev.size !== v.size) return false;
+  return prev.mtimeMs === v.mtimeMs || (prev.metaSig == null && prev.mtimeMs > v.mtimeMs);
+}
+
+type Probed = { probe: ProbeResult; tags: ProbeTags | null; reused: boolean };
+
+/**
+ * ffprobe the file, or reuse what the DB already has when only its sidecars
+ * changed. Null = the file can't be played (error is recorded on its row).
+ */
+async function probeOrReuse(
+  root: string,
+  libraryId: string,
+  kind: "movie" | "episode",
+  v: FoundVideo,
+  prev: KnownRow | undefined,
+  counters: Counters,
+): Promise<Probed | null> {
+  if (videoUnchanged(prev, v)) {
+    const row = await prisma.localMediaItem.findUnique({
+      where: { id: prev.id },
+      select: { videoCodec: true, audioCodec: true, audioChannels: true, width: true, height: true, pixFmt: true, durationMs: true, probeTags: true },
+    });
+    if (row?.durationMs && row.videoCodec) {
+      const { probeTags, ...probe } = row;
+      counters.metaOnly = (counters.metaOnly ?? 0) + 1;
+      return { probe, tags: readProbeTags(probeTags), reused: true };
+    }
+  }
+  try {
+    const { tags, ...probe } = await probeFile(path.join(root, v.rel));
+    counters.probed++;
+    if (!probe.durationMs || !probe.videoCodec) return null;
+    return { probe, tags, reused: false };
+  } catch (e) {
+    const probeError = String((e as Error).message).slice(0, 300);
+    await prisma.localMediaItem.upsert({
+      where: { libraryId_relPath: { libraryId, relPath: v.rel } },
+      create: { libraryId, relPath: v.rel, kind, size: v.size, mtimeMs: v.mtimeMs, probeError },
+      update: { kind, size: v.size, mtimeMs: v.mtimeMs, probeError, scannedAt: new Date() },
+    });
+    return null;
+  }
+}
+
+/** LocalMediaItem columns written after a successful probe (or reuse). */
+function itemData(v: FoundVideo, p: Probed, metaSig: string, art: { posterRel?: string | null; backdropRel?: string | null }) {
+  return {
+    size: v.size,
+    mtimeMs: v.mtimeMs,
+    ...p.probe,
+    probeError: null,
+    probeTags: p.tags ? JSON.stringify(p.tags) : null,
+    metaSig,
+    posterRel: art.posterRel ?? null,
+    backdropRel: art.backdropRel ?? null,
+  };
+}
+
+type YoutubeMeta = {
+  date: { y: number; m: number; d: number };
+  title: string;
+  summary: string | null;
+  channel: string | null;
+  genres: string[];
+  thumbRel: string | null;
+  sig: string;
+  /** False when the DB row was current and nothing was read. */
+  read: boolean;
+};
+
+type ExistingEpisode = { id: string; ratingKey: string; seasonNumber: number; episodeNumber: number; airDate: Date | null; title: string };
+
+/** Sidecars of one YouTube video: .info.json, .nfo, thumbnail. */
+function youtubeSidecars(dirFiles: string[], base: string) {
+  const infoName = findInfoJson(dirFiles, base);
+  const nfoName = findCaseInsensitive(dirFiles, `${base}.nfo`) ?? dirFiles.find((f) => /\.nfo$/i.test(f));
+  const art = pickArtwork(dirFiles, base);
+  const thumb = art.poster ?? dirFiles.find((f) => IMAGE_EXTENSIONS.has(path.extname(f).toLowerCase()));
+  return { infoName, nfoName, thumb };
+}
+
+/**
+ * Upload date (.info.json, then .nfo aired/premiered, then file time), title,
+ * description, channel and categories for one YouTube video. When the video
+ * and its sidecars are unchanged, the stored episode row is used and nothing
+ * is read from disk.
+ */
+async function youtubeMeta(root: string, v: FoundVideo, yt: YoutubeVideo, prev: KnownRow | undefined, ex: ExistingEpisode | undefined): Promise<YoutubeMeta> {
   const parts = v.rel.split("/");
   const file = parts[parts.length - 1];
   const base = file.replace(/\.[^.]+$/, "");
-  let date: { y: number; m: number; d: number } | null = null;
-  let title: string | null = null;
-  const infoName = findInfoJson(v.dirFiles, base);
-  if (infoName) {
-    const text = await readTextFile(path.join(root, yt.videoDir, infoName), 4 * 1024 * 1024);
-    if (text) {
-      const f = infoJsonFields(text);
-      date = parseDateStamp(f.uploadDate);
-      title = f.title;
-    }
+  const side = youtubeSidecars(v.dirFiles, base);
+  const absDir = path.join(root, yt.videoDir);
+  const sig = await sidecarSignature(absDir, [side.infoName, side.nfoName, side.thumb]);
+  const thumbRel = side.thumb ? `${yt.videoDir}/${side.thumb}` : null;
+  if (videoUnchanged(prev, v) && prev.metaSig === sig && ex?.airDate) {
+    const d = ex.airDate;
+    return {
+      date: { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() },
+      title: ex.title,
+      summary: null,
+      channel: null,
+      genres: [],
+      thumbRel,
+      sig,
+      read: false,
+    };
   }
-  if (!date) {
-    const nfoName = findCaseInsensitive(v.dirFiles, `${base}.nfo`) ?? v.dirFiles.find((f) => /\.nfo$/i.test(f));
-    if (nfoName) {
-      const text = await readTextFile(path.join(root, yt.videoDir, nfoName), 512 * 1024);
-      if (text) date = parseDateStamp(nfoAired(text));
-    }
+  let info: InfoJsonFields | null = null;
+  if (side.infoName) {
+    const text = await readTextFile(path.join(absDir, side.infoName), 4 * 1024 * 1024);
+    if (text) info = infoJsonFields(text);
   }
+  const nfo = side.nfoName ? await readNfoText(path.join(absDir, side.nfoName)) : null;
+  const details = youtubeEpisodeDetails({ folderTitle: yt.title, info, nfo });
+  let date = parseDateStamp(details.uploadDate);
   if (!date) {
     const d = new Date(v.mtimeMs);
     date = { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() };
   }
-  const art = pickArtwork(v.dirFiles, base);
-  const thumb = art.poster ?? v.dirFiles.find((f) => IMAGE_EXTENSIONS.has(path.extname(f).toLowerCase()));
-  return { date, title, thumbRel: thumb ? `${yt.videoDir}/${thumb}` : null };
+  return { date, title: details.title, summary: details.summary, channel: details.channel, genres: details.genres, thumbRel, sig, read: true };
 }
 
 /**
  * YouTube (Youtarr) downloads: one show per channel folder, one episode per
  * video, ordered by upload date (season = upload year, episodes 1..n in date
  * order). Movies indexed earlier for the same files are turned into episodes.
+ * The show gets the channel as its studio and the videos' YouTube categories
+ * as genres, so channel rules on studio/genre can pick new channels up.
  */
 async function indexYoutubeShows(
   root: string,
@@ -309,13 +414,15 @@ async function indexYoutubeShows(
   youtube: Map<string, YoutubeVideo>,
   known: KnownItems,
   seen: Set<string>,
-  counters: { probed: number; skipped: number; removed: number },
+  counters: Counters,
   status: FolderStatus,
 ): Promise<void> {
   const byShow = new Map<string, FoundVideo[]>();
   for (const v of videos) {
     const showDir = youtube.get(v.rel)!.showDir;
-    byShow.set(showDir, [...(byShow.get(showDir) ?? []), v]);
+    const list = byShow.get(showDir) ?? [];
+    list.push(v);
+    byShow.set(showDir, list);
   }
   for (const [showDir, eps] of byShow) {
     seen.add(showDir);
@@ -325,16 +432,58 @@ async function indexYoutubeShows(
     } catch {
       continue;
     }
-    const channel = path.basename(showDir);
-    const art = pickArtwork(showFiles);
+    const channelFolder = path.basename(showDir);
+    const art = folderArtwork(showFiles);
+    const nfoName = findCaseInsensitive(showFiles, "tvshow.nfo");
+    const showNfo = nfoName ? await readNfoText(path.join(root, showDir, nfoName)) : null;
+    const existingShow = await prisma.mediaShow.findUnique({
+      where: { libraryId_ratingKey: { libraryId, ratingKey: showDir } },
+      select: { id: true, genres: true, studio: true, year: true },
+    });
+    const existing = new Map<string, ExistingEpisode>(
+      existingShow
+        ? (
+            await prisma.mediaEpisode.findMany({
+              where: { showId: existingShow.id },
+              select: { id: true, ratingKey: true, seasonNumber: true, episodeNumber: true, airDate: true, title: true },
+            })
+          ).map((e) => [e.ratingKey, e])
+        : [],
+    );
+
+    const metas = new Map<string, YoutubeMeta>();
+    for (const v of eps) metas.set(v.rel, await youtubeMeta(root, v, youtube.get(v.rel)!, known.get(v.rel), existing.get(v.rel)));
+    const key = (v: FoundVideo) => {
+      const d = metas.get(v.rel)!.date;
+      return d.y * 10000 + d.m * 100 + d.d;
+    };
+    const sorted = [...eps].sort((a, b) => key(a) - key(b) || a.rel.localeCompare(b.rel, undefined, { numeric: true }));
+
+    // Channel-level details: tvshow.nfo wins, then what the videos say.
+    const readMetas = [...metas.values()].filter((m) => m.read);
+    const channelName = showNfo?.studio ?? readMetas.find((m) => m.channel)?.channel ?? existingShow?.studio ?? channelFolder;
+    const categories = readMetas.flatMap((m) => m.genres);
+    const firstYear = sorted.length ? metas.get(sorted[0].rel)!.date.y : null;
+    // No channel poster: the newest video thumbnail stands in.
+    const newestThumb = [...sorted].reverse().map((v) => metas.get(v.rel)!.thumbRel).find(Boolean) ?? null;
+    const posterRel = art.poster ? `${showDir}/${art.poster}` : newestThumb;
+    const backdropRel = art.backdrop ? `${showDir}/${art.backdrop}` : newestThumb;
     const showItem = await prisma.localMediaItem.upsert({
       where: { libraryId_relPath: { libraryId, relPath: showDir } },
-      create: { libraryId, relPath: showDir, kind: "show", mtimeMs: 0, posterRel: art.poster ? `${showDir}/${art.poster}` : null },
-      update: { kind: "show", posterRel: art.poster ? `${showDir}/${art.poster}` : null, scannedAt: new Date() },
+      create: { libraryId, relPath: showDir, kind: "show", mtimeMs: 0, posterRel, backdropRel },
+      update: { kind: "show", posterRel, backdropRel, scannedAt: new Date() },
     });
+    const fromNfo = showNfo ? showRowData(showDir, showNfo) : null;
     const showData = {
-      title: channel,
-      poster: art.poster ? `/images/local/${showItem.id}/poster` : null,
+      title: fromNfo?.title ?? channelFolder,
+      year: fromNfo?.year ?? (existingShow?.year != null && firstYear != null ? Math.min(existingShow.year, firstYear) : firstYear),
+      summary: fromNfo?.summary ?? null,
+      poster: posterRel ? `/images/local/${showItem.id}/poster` : null,
+      backdrop: backdropRel ? `/images/local/${showItem.id}/backdrop` : null,
+      studio: channelName,
+      genres: fromNfo?.genres ?? mergeGenres(existingShow?.genres, categories),
+      ...(fromNfo ? { contentRating: fromNfo.contentRating, rating: fromNfo.rating, actors: fromNfo.actors } : {}),
+      originallyAvailableAt: fromNfo?.originallyAvailableAt ?? (sorted.length ? dateValue(isoFromParts(metas.get(sorted[0].rel)!.date)) : null),
     };
     const show = await prisma.mediaShow.upsert({
       where: { libraryId_ratingKey: { libraryId, ratingKey: showDir } },
@@ -342,13 +491,6 @@ async function indexYoutubeShows(
       update: showData,
     });
 
-    const metas = new Map<string, YoutubeMeta>();
-    for (const v of eps) metas.set(v.rel, await youtubeMeta(root, v, youtube.get(v.rel)!));
-    const key = (v: FoundVideo) => {
-      const d = metas.get(v.rel)!.date;
-      return d.y * 10000 + d.m * 100 + d.d;
-    };
-    const sorted = [...eps].sort((a, b) => key(a) - key(b) || a.rel.localeCompare(b.rel, undefined, { numeric: true }));
     const numbering = new Map<string, { season: number; episode: number }>();
     const perSeason = new Map<number, number>();
     for (const v of sorted) {
@@ -357,48 +499,36 @@ async function indexYoutubeShows(
       perSeason.set(season, n);
       numbering.set(v.rel, { season, episode: n });
     }
-    const existing = new Map(
-      (await prisma.mediaEpisode.findMany({ where: { showId: show.id }, select: { id: true, ratingKey: true, seasonNumber: true, episodeNumber: true } })).map(
-        (e) => [e.ratingKey, e],
-      ),
-    );
 
     for (const v of sorted) {
       seen.add(v.rel);
-      const yt = youtube.get(v.rel)!;
       const meta = metas.get(v.rel)!;
       const num = numbering.get(v.rel)!;
-      const stamp = v.mtimeMs;
       const prev = known.get(v.rel);
       const ex = existing.get(v.rel);
-      if (prev && prev.kind === "episode" && prev.size === v.size && prev.mtimeMs === stamp && prev.durationMs && ex && ex.seasonNumber === num.season && ex.episodeNumber === num.episode) {
+      if (!meta.read && ex) {
+        // Video and sidecars unchanged: only the numbering can have moved (a video added before it).
+        if (ex.seasonNumber !== num.season || ex.episodeNumber !== num.episode) {
+          await prisma.mediaEpisode.update({ where: { id: ex.id }, data: { seasonNumber: num.season, episodeNumber: num.episode } });
+        }
         counters.skipped++;
         await reclassifyMovieAsEpisode(libraryId, v.rel, show.id, ex.id);
         continue;
       }
-      let probe: ProbeResult;
-      try {
-        probe = await probeFile(path.join(root, v.rel));
-        counters.probed++;
-      } catch (e) {
-        await prisma.localMediaItem.upsert({
-          where: { libraryId_relPath: { libraryId, relPath: v.rel } },
-          create: { libraryId, relPath: v.rel, kind: "episode", size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300) },
-          update: { kind: "episode", size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300) },
-        });
-        continue;
-      }
-      if (!probe.durationMs || !probe.videoCodec) continue;
+      const p = await probeOrReuse(root, libraryId, "episode", v, prev, counters);
+      if (!p) continue;
       const item = await prisma.localMediaItem.upsert({
         where: { libraryId_relPath: { libraryId, relPath: v.rel } },
-        create: { libraryId, relPath: v.rel, kind: "episode", size: v.size, mtimeMs: stamp, ...probe, posterRel: meta.thumbRel },
-        update: { kind: "episode", size: v.size, mtimeMs: stamp, ...probe, probeError: null, posterRel: meta.thumbRel, scannedAt: new Date() },
+        create: { libraryId, relPath: v.rel, kind: "episode", ...itemData(v, p, meta.sig, { posterRel: meta.thumbRel }) },
+        update: { kind: "episode", ...itemData(v, p, meta.sig, { posterRel: meta.thumbRel }), scannedAt: new Date() },
       });
       const data = {
-        title: meta.title || yt.title,
-        duration: probe.durationMs,
+        title: meta.title,
+        summary: meta.summary ?? p.tags?.description ?? null,
+        duration: p.probe.durationMs!,
         seasonNumber: num.season,
         episodeNumber: num.episode,
+        airDate: dateValue(isoFromParts(meta.date)),
         thumb: meta.thumbRel ? `/images/local/${item.id}/poster` : null,
       };
       const episode = await prisma.mediaEpisode.upsert({
@@ -410,6 +540,10 @@ async function indexYoutubeShows(
     }
   }
   status.shows = await prisma.mediaShow.count({ where: { libraryId } });
+}
+
+function isoFromParts(d: { y: number; m: number; d: number }): string {
+  return `${d.y}-${String(d.m).padStart(2, "0")}-${String(d.d).padStart(2, "0")}`;
 }
 
 /**
@@ -433,7 +567,7 @@ async function reclassifyMovieAsEpisode(libraryId: string, rel: string, showId: 
   await prisma.mediaMovie.delete({ where: { id: movie.id } });
 }
 
-async function scanLibrary(root: string, serverId: string, counters: { probed: number; skipped: number; removed: number }): Promise<FolderStatus> {
+async function scanLibrary(root: string, serverId: string, counters: Counters): Promise<FolderStatus> {
   const status: FolderStatus = { path: root, ok: false, kind: null, movies: 0, shows: 0, episodes: 0 };
   try {
     const st = await fs.stat(root);
@@ -461,7 +595,7 @@ async function scanLibrary(root: string, serverId: string, counters: { probed: n
     (
       await prisma.localMediaItem.findMany({
         where: { libraryId: library.id },
-        select: { id: true, relPath: true, kind: true, size: true, mtimeMs: true, durationMs: true },
+        select: { id: true, relPath: true, kind: true, size: true, mtimeMs: true, durationMs: true, metaSig: true },
       })
     ).map((r) => [r.relPath, r]),
   );
@@ -512,53 +646,36 @@ async function scanLibrary(root: string, serverId: string, counters: { probed: n
       const dirRel = parts.slice(0, -1).join("/");
       const base = file.replace(/\.[^.]+$/, "");
       const videosInDir = v.dirFiles.filter((f) => VIDEO_EXTENSIONS.has(path.extname(f).toLowerCase()) && !isSampleFile(f));
-      const nfoName = findCaseInsensitive(v.dirFiles, `${base}.nfo`) ?? (videosInDir.length === 1 ? findCaseInsensitive(v.dirFiles, "movie.nfo") : undefined);
-      const nfo = nfoName ? await readNfo(root, dirRel ? `${dirRel}/${nfoName}` : nfoName) : null;
-      const stamp = Math.max(v.mtimeMs, nfo?.mtimeMs ?? 0);
+      const single = videosInDir.length === 1;
+      const nfoName = findCaseInsensitive(v.dirFiles, `${base}.nfo`) ?? (single ? findCaseInsensitive(v.dirFiles, "movie.nfo") : undefined);
+      const art = pickArtwork(v.dirFiles, base);
+      // Only use folder-level poster.jpg when the folder holds this one movie.
+      const own = (f?: string) => (f && (single || f.toLowerCase().startsWith(base.toLowerCase())) ? f : undefined);
+      const posterName = own(art.poster);
+      const backdropName = own(art.backdrop) ?? (single ? folderArtwork(v.dirFiles).backdrop : undefined);
+      const absDir = dirRel ? path.join(root, dirRel) : root;
+      const sig = await sidecarSignature(absDir, [nfoName, posterName, backdropName]);
       const prev = known.get(v.rel);
-      if (prev && prev.size === v.size && prev.mtimeMs === stamp && prev.durationMs && moviesIndexed.has(v.rel)) {
+      if (videoUnchanged(prev, v) && prev.metaSig === sig && moviesIndexed.has(v.rel)) {
         counters.skipped++;
         return;
       }
-      let probe: ProbeResult;
-      try {
-        probe = await probeFile(path.join(root, v.rel));
-        counters.probed++;
-      } catch (e) {
-        await prisma.localMediaItem.upsert({
-          where: { libraryId_relPath: { libraryId: library.id, relPath: v.rel } },
-          create: { libraryId: library.id, relPath: v.rel, kind: "movie", size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300) },
-          update: { size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300), scannedAt: new Date() },
-        });
-        return;
-      }
-      if (!probe.durationMs || !probe.videoCodec) return;
-      const art = pickArtwork(v.dirFiles, base);
+      const p = await probeOrReuse(root, library.id, "movie", v, prev, counters);
+      if (!p) return;
       const artRel = (f?: string) => (f ? (dirRel ? `${dirRel}/${f}` : f) : null);
-      // Only use folder-level poster.jpg when the folder holds this one movie.
-      const posterRel = art.poster && (videosInDir.length === 1 || art.poster.toLowerCase().startsWith(base.toLowerCase())) ? artRel(art.poster) : null;
-      const backdropRel = art.backdrop && (videosInDir.length === 1 || art.backdrop.toLowerCase().startsWith(base.toLowerCase())) ? artRel(art.backdrop) : null;
+      const posterRel = artRel(posterName);
+      const backdropRel = artRel(backdropName);
       const item = await prisma.localMediaItem.upsert({
         where: { libraryId_relPath: { libraryId: library.id, relPath: v.rel } },
-        create: { libraryId: library.id, relPath: v.rel, kind: "movie", size: v.size, mtimeMs: stamp, ...probe, posterRel, backdropRel },
-        update: { size: v.size, mtimeMs: stamp, ...probe, probeError: null, posterRel, backdropRel, scannedAt: new Date() },
+        create: { libraryId: library.id, relPath: v.rel, kind: "movie", ...itemData(v, p, sig, { posterRel, backdropRel }) },
+        update: { ...itemData(v, p, sig, { posterRel, backdropRel }), scannedAt: new Date() },
       });
-      const fromName = videosInDir.length === 1 && dirRel ? parseMovieName(parts[parts.length - 2]) : parseMovieName(file);
-      const n = nfo?.info;
+      const nfo = nfoName ? await readNfoText(path.join(absDir, nfoName)) : null;
       const data = {
-        title: n?.title || fromName.title || base,
-        year: n?.year ?? fromName.year,
-        summary: n?.plot ?? null,
-        duration: probe.durationMs,
+        ...movieRowData({ fileName: file, folderName: single && dirRel ? parts[parts.length - 2] : null, nfo, tags: p.tags }),
+        duration: p.probe.durationMs!,
         poster: posterRel ? `/images/local/${item.id}/poster` : null,
         backdrop: backdropRel ? `/images/local/${item.id}/backdrop` : null,
-        studio: n?.studio ?? null,
-        contentRating: n?.mpaa ?? null,
-        genres: json(n?.genres ?? []),
-        directors: json(n?.directors ?? []),
-        actors: json(n?.actors ?? []),
-        tmdbId: n?.tmdbId ?? null,
-        imdbId: n?.imdbId ?? null,
       };
       await prisma.mediaMovie.upsert({
         where: { libraryId_ratingKey: { libraryId: library.id, ratingKey: v.rel } },
@@ -585,36 +702,40 @@ async function scanLibrary(root: string, serverId: string, counters: { probed: n
         continue;
       }
       const nfoName = findCaseInsensitive(showFiles, "tvshow.nfo");
-      const nfo = nfoName ? await readNfo(root, `${showDir}/${nfoName}`) : null;
-      const art = pickArtwork(showFiles);
-      const showItem = await prisma.localMediaItem.upsert({
-        where: { libraryId_relPath: { libraryId: library.id, relPath: showDir } },
-        create: { libraryId: library.id, relPath: showDir, kind: "show", mtimeMs: nfo?.mtimeMs ?? 0, posterRel: art.poster ? `${showDir}/${art.poster}` : null, backdropRel: art.backdrop ? `${showDir}/${art.backdrop}` : null },
-        update: { mtimeMs: nfo?.mtimeMs ?? 0, posterRel: art.poster ? `${showDir}/${art.poster}` : null, backdropRel: art.backdrop ? `${showDir}/${art.backdrop}` : null, scannedAt: new Date() },
-      });
-      const fromName = parseMovieName(showDir);
-      const n = nfo?.info;
-      const showData = {
-        title: n?.title || fromName.title || showDir,
-        year: n?.year ?? fromName.year,
-        summary: n?.plot ?? null,
-        poster: art.poster ? `/images/local/${showItem.id}/poster` : null,
-        backdrop: art.backdrop ? `/images/local/${showItem.id}/backdrop` : null,
-        studio: n?.studio ?? null,
-        contentRating: n?.mpaa ?? null,
-        genres: json(n?.genres ?? []),
-        actors: json(n?.actors ?? []),
-      };
-      const show = await prisma.mediaShow.upsert({
+      const art = folderArtwork(showFiles);
+      const showSig = await sidecarSignature(path.join(root, showDir), [nfoName, art.poster, art.backdrop]);
+      const prevShow = known.get(showDir);
+      let show = await prisma.mediaShow.findUnique({
         where: { libraryId_ratingKey: { libraryId: library.id, ratingKey: showDir } },
-        create: { ...showData, ratingKey: showDir, libraryId: library.id },
-        update: showData,
+        select: { id: true },
       });
+      if (!show || !prevShow || prevShow.metaSig !== showSig) {
+        const nfo = nfoName ? await readNfoText(path.join(root, showDir, nfoName)) : null;
+        const posterRel = art.poster ? `${showDir}/${art.poster}` : null;
+        const backdropRel = art.backdrop ? `${showDir}/${art.backdrop}` : null;
+        const showItem = await prisma.localMediaItem.upsert({
+          where: { libraryId_relPath: { libraryId: library.id, relPath: showDir } },
+          create: { libraryId: library.id, relPath: showDir, kind: "show", mtimeMs: 0, metaSig: showSig, posterRel, backdropRel },
+          update: { metaSig: showSig, posterRel, backdropRel, scannedAt: new Date() },
+        });
+        const showData = {
+          ...showRowData(showDir, nfo),
+          poster: posterRel ? `/images/local/${showItem.id}/poster` : null,
+          backdrop: backdropRel ? `/images/local/${showItem.id}/backdrop` : null,
+        };
+        show = await prisma.mediaShow.upsert({
+          where: { libraryId_ratingKey: { libraryId: library.id, ratingKey: showDir } },
+          create: { ...showData, ratingKey: showDir, libraryId: library.id },
+          update: showData,
+          select: { id: true },
+        });
+      }
+      const showId = show.id;
       status.shows++;
 
       const sorted = [...eps].sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }));
       const episodesIndexed = new Set(
-        (await prisma.mediaEpisode.findMany({ where: { showId: show.id }, select: { ratingKey: true } })).map(
+        (await prisma.mediaEpisode.findMany({ where: { showId }, select: { ratingKey: true } })).map(
           (e) => e.ratingKey,
         ),
       );
@@ -622,53 +743,45 @@ async function scanLibrary(root: string, serverId: string, counters: { probed: n
         seen.add(v.rel);
         const parts = v.rel.split("/");
         const file = parts[parts.length - 1];
+        const dirRel = parts.slice(0, -1).join("/");
         const parentDir = parts.length > 2 ? parts[parts.length - 2] : null;
-        const parsed = parseEpisodeName(file, parentDir && isSeasonDir(parentDir) ? parentDir : null);
         const base = file.replace(/\.[^.]+$/, "");
         const nfoFile = findCaseInsensitive(v.dirFiles, `${base}.nfo`);
-        const epNfo = nfoFile ? await readNfo(root, [...parts.slice(0, -1), nfoFile].join("/")) : null;
-        const stamp = Math.max(v.mtimeMs, epNfo?.mtimeMs ?? 0);
+        const thumbFile = episodeThumb(v.dirFiles, base);
+        const absDir = path.join(root, dirRel);
+        const sig = await sidecarSignature(absDir, [nfoFile, thumbFile]);
         const prev = known.get(v.rel);
-        if (prev && prev.size === v.size && prev.mtimeMs === stamp && prev.durationMs) {
-          if (episodesIndexed.has(v.rel)) {
-            counters.skipped++;
-            return;
-          }
-        }
-        let probe: ProbeResult;
-        try {
-          probe = await probeFile(path.join(root, v.rel));
-          counters.probed++;
-        } catch (e) {
-          await prisma.localMediaItem.upsert({
-            where: { libraryId_relPath: { libraryId: library.id, relPath: v.rel } },
-            create: { libraryId: library.id, relPath: v.rel, kind: "episode", size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300) },
-            update: { size: v.size, mtimeMs: stamp, probeError: String((e as Error).message).slice(0, 300) },
-          });
+        if (videoUnchanged(prev, v) && prev.metaSig === sig && episodesIndexed.has(v.rel)) {
+          counters.skipped++;
           return;
         }
-        if (!probe.durationMs || !probe.videoCodec) return;
-        await prisma.localMediaItem.upsert({
+        const p = await probeOrReuse(root, library.id, "episode", v, prev, counters);
+        if (!p) return;
+        const posterRel = thumbFile ? `${dirRel}/${thumbFile}` : null;
+        const item = await prisma.localMediaItem.upsert({
           where: { libraryId_relPath: { libraryId: library.id, relPath: v.rel } },
-          create: { libraryId: library.id, relPath: v.rel, kind: "episode", size: v.size, mtimeMs: stamp, ...probe },
-          update: { size: v.size, mtimeMs: stamp, ...probe, probeError: null, scannedAt: new Date() },
+          create: { libraryId: library.id, relPath: v.rel, kind: "episode", ...itemData(v, p, sig, { posterRel }) },
+          update: { ...itemData(v, p, sig, { posterRel }), scannedAt: new Date() },
         });
-        const season = epNfo?.info.season ?? parsed?.season ?? 1;
-        const episode = epNfo?.info.episode ?? parsed?.episode ?? idx + 1;
+        const epNfo = nfoFile ? await readNfoText(path.join(absDir, nfoFile)) : null;
         const data = {
-          title: epNfo?.info.title || parsed?.title || base,
-          summary: epNfo?.info.plot ?? null,
-          duration: probe.durationMs,
-          seasonNumber: season,
-          episodeNumber: episode,
+          ...episodeRowData({
+            fileName: file,
+            seasonDir: parentDir && isSeasonDir(parentDir) ? parentDir : null,
+            nfo: epNfo,
+            tags: p.tags,
+            fallbackIndex: idx,
+          }),
+          duration: p.probe.durationMs!,
+          thumb: posterRel ? `/images/local/${item.id}/poster` : null,
         };
         await prisma.mediaEpisode.upsert({
-          where: { showId_ratingKey: { showId: show.id, ratingKey: v.rel } },
-          create: { ...data, ratingKey: v.rel, showId: show.id },
+          where: { showId_ratingKey: { showId, ratingKey: v.rel } },
+          create: { ...data, ratingKey: v.rel, showId },
           update: data,
         });
       });
-      status.episodes += await prisma.mediaEpisode.count({ where: { showId: show.id } });
+      status.episodes += await prisma.mediaEpisode.count({ where: { showId } });
     }
   }
 
@@ -703,7 +816,7 @@ export async function scanLocalMedia(): Promise<LocalScanState> {
     state.running = true;
     state.startedAt = new Date().toISOString();
     state.lastError = null;
-    const counters = { probed: 0, skipped: 0, removed: 0 };
+    const counters: Counters = { probed: 0, skipped: 0, removed: 0, metaOnly: 0 };
     const before = await libraryCounts();
     try {
       if (settings && settings.localMediaEnabled === false) {
@@ -740,7 +853,7 @@ export async function scanLocalMedia(): Promise<LocalScanState> {
       shared.inFlight = null;
     }
     console.log(
-      `[LocalMedia] scan done folders=${state.folders.length} probed=${counters.probed} unchanged=${counters.skipped} removed=${counters.removed}`,
+      `[LocalMedia] scan done folders=${state.folders.length} probed=${counters.probed} metadata-only=${counters.metaOnly ?? 0} unchanged=${counters.skipped} removed=${counters.removed}`,
     );
     const after = await libraryCounts();
     if (after && before && (after.movies !== before.movies || after.episodes !== before.episodes || after.shows !== before.shows)) {

@@ -81,20 +81,45 @@ export function parseDateStamp(s: string | null | undefined): { y: number; m: nu
   return { y, m: mo, d };
 }
 
-export function infoJsonFields(text: string): { uploadDate: string | null; title: string | null } {
+export type InfoJsonFields = {
+  uploadDate: string | null;
+  title: string | null;
+  description: string | null;
+  /** Channel name (falls back to uploader). */
+  channel: string | null;
+  durationSec: number | null;
+  /** YouTube categories ("Science & Technology"), used as genres. */
+  categories: string[];
+  tags: string[];
+};
+
+const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+const strList = (v: unknown, max: number) =>
+  Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === "string" && !!x.trim() && x.length <= 80).map((x) => x.trim()))].slice(0, max) : [];
+
+/** yt-dlp / Youtarr .info.json → the fields the library shows. Never throws. */
+export function infoJsonFields(text: string): InfoJsonFields {
   try {
     const data = JSON.parse(text.slice(0, 4 * 1024 * 1024)) as Record<string, unknown>;
     const ud = typeof data.upload_date === "string" ? data.upload_date : null;
-    const ts = typeof data.timestamp === "number" ? new Date(data.timestamp * 1000) : null;
+    const tsRaw = typeof data.timestamp === "number" ? data.timestamp : typeof data.release_timestamp === "number" ? data.release_timestamp : null;
+    const ts = tsRaw !== null ? new Date(tsRaw * 1000) : null;
     const fromTs = ts && !Number.isNaN(ts.getTime())
       ? `${ts.getUTCFullYear()}${String(ts.getUTCMonth() + 1).padStart(2, "0")}${String(ts.getUTCDate()).padStart(2, "0")}`
       : null;
+    const dur = typeof data.duration === "number" && data.duration > 0 ? data.duration : null;
+    const description = str(data.description);
     return {
       uploadDate: parseDateStamp(ud) ? ud : fromTs,
-      title: typeof data.title === "string" && data.title.trim() ? data.title.trim() : null,
+      title: str(data.title) ?? str(data.fulltitle),
+      description: description ? description.slice(0, 5000) : null,
+      channel: str(data.channel) ?? str(data.uploader),
+      durationSec: dur,
+      categories: strList(data.categories, 5),
+      tags: strList(data.tags, 30),
     };
   } catch {
-    return { uploadDate: null, title: null };
+    return { uploadDate: null, title: null, description: null, channel: null, durationSec: null, categories: [], tags: [] };
   }
 }
 

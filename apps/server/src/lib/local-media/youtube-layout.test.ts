@@ -35,7 +35,8 @@ describe("Youtarr layout detection", () => {
 
 describe("upload dates", () => {
   test(".info.json upload_date and title", () => {
-    assert.deepEqual(infoJsonFields(JSON.stringify({ upload_date: "20240315", title: "Hello" })), { uploadDate: "20240315", title: "Hello" });
+    const f = infoJsonFields(JSON.stringify({ upload_date: "20240315", title: "Hello" }));
+    assert.deepEqual({ uploadDate: f.uploadDate, title: f.title }, { uploadDate: "20240315", title: "Hello" });
     assert.equal(infoJsonFields("not json").uploadDate, null);
   });
   test(".nfo aired / premiered", () => {

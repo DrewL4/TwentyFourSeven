@@ -46,7 +46,7 @@ interface PlexLibrary {
   createdAt: number;
 }
 
-interface PlexMedia {
+export interface PlexMedia {
   ratingKey: string;
   key: string;
   title: string;
@@ -57,6 +57,9 @@ interface PlexMedia {
   art?: string;
   year?: number;
   originallyAvailableAt?: string;
+  rating?: number;
+  audienceRating?: number;
+  tagline?: string;
   addedAt?: number;
   updatedAt?: number;
   studio?: string;

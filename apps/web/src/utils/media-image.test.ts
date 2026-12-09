@@ -26,3 +26,43 @@ describe("mediaImageSrc", () => {
     assert.equal(mediaImageSrc(""), undefined);
   });
 });
+
+describe("mediaImageSrc with a width", () => {
+  it("asks Plex's photo transcoder for a smaller copy, token still dropped", () => {
+    const out = mediaImageSrc("http://plex.lab.test:32400/library/metadata/1/thumb/179?X-Plex-Token=SECRET", 320)!;
+    assert.equal(out.includes("SECRET"), false);
+    const path = new URLSearchParams(out.split("?")[1]).get("path")!;
+    assert.equal(path.startsWith("/photo/:/transcode?"), true);
+    const q = new URLSearchParams(path.split("?")[1]);
+    assert.equal(q.get("width"), "320");
+    assert.equal(q.get("url"), "/library/metadata/1/thumb/179");
+  });
+
+  it("adds ?w= to local artwork and leaves it alone without a width", () => {
+    assert.equal(mediaImageSrc("/images/local/abc123def456/poster", 320), "/images/local/abc123def456/poster?w=320");
+    assert.equal(mediaImageSrc("/images/local/abc123def456/poster"), "/images/local/abc123def456/poster");
+  });
+
+  it("does not transcode paths that are not Plex artwork", () => {
+    const out = mediaImageSrc("http://plex.lab.test:32400/photo/:/transcode?width=300&X-Plex-Token=t", 160)!;
+    assert.equal(new URLSearchParams(out.split("?")[1]).get("path"), "/photo/:/transcode?width=300");
+  });
+
+  it("sizes /images/plex links the API already returns, keeping the host", () => {
+    const link = "http://tfs.lan:8247/images/plex?origin=http%3A%2F%2Fplex%3A32400&path=%2Flibrary%2Fmetadata%2F20%2Fthumb%2F179";
+    const out = mediaImageSrc(link, 320)!;
+    assert.equal(out.startsWith("http://tfs.lan:8247/images/plex?"), true);
+    const q = new URLSearchParams(out.split("?")[1]);
+    assert.equal(q.get("origin"), "http://plex:32400");
+    assert.equal(q.get("path"), "/photo/:/transcode?width=320&height=640&upscale=0&url=%2Flibrary%2Fmetadata%2F20%2Fthumb%2F179");
+    const rel = mediaImageSrc("/images/plex?origin=http%3A%2F%2Fplex%3A32400&path=%2Flibrary%2Fmetadata%2F20%2Fart", 1280)!;
+    assert.equal(rel.startsWith("/images/plex?"), true);
+    assert.equal(new URLSearchParams(rel.split("?")[1]).get("path")!.includes("width=1280"), true);
+  });
+
+  it("leaves signed /images/plex links and non-artwork paths unchanged", () => {
+    const signed = "/images/plex?origin=http%3A%2F%2Fplex%3A32400&path=%2Flibrary%2Fmetadata%2F20%2Fthumb&sig=abc";
+    assert.equal(mediaImageSrc(signed, 320), signed);
+    assert.equal(mediaImageSrc("/images/plex?origin=a&path=b", 320), "/images/plex?origin=a&path=b");
+  });
+});

@@ -18,6 +18,15 @@ import {
   libraryShowFilterSelect,
   libraryShowListSelect,
 } from "../lib/library-queries";
+import {
+  BROWSE_MAX_LIMIT,
+  SEASON_PAGE_MAX,
+  browseGenres,
+  browseLibrary,
+  movieDetail,
+  seasonEpisodes,
+  showDetail,
+} from "../lib/library-detail";
 
 const statsInputSchema = z.object({
   libraryId: z.string().optional(),
@@ -37,9 +46,11 @@ export const libraryRouter = {
         await Promise.all([
           prisma.mediaShow.count({ where: showWhere }),
           prisma.mediaMovie.count({ where: movieWhere }),
-          prisma.mediaEpisode.count({
-            where: { show: showWhere },
-          }),
+          // Sum of per-show counts (one index lookup per show) is ~5x faster than
+          // COUNT over episodes with a relation filter on big libraries.
+          prisma.mediaShow
+            .findMany({ where: showWhere, select: { _count: { select: { episodes: true } } } })
+            .then((rows) => rows.reduce((n, r) => n + r._count.episodes, 0)),
           prisma.mediaLibrary.count(),
           prisma.mediaServer.count({
             where: { active: true },
@@ -278,6 +289,58 @@ export const libraryRouter = {
       }
       result.sort((a, b) => a.name.localeCompare(b.name));
       return result.slice(offset, offset + limit);
+    }),
+
+  /** Library page grid: one page of shows or movies, sorted and filtered in the database. */
+  browse: managerProcedure
+    .input(
+      z.object({
+        kind: z.enum(["show", "movie"]),
+        libraryId: z.string().optional(),
+        search: z.string().max(200).optional(),
+        collection: z.string().optional(),
+        genre: z.string().max(100).optional(),
+        sort: z.enum(["title", "year", "added", "rating"]).optional(),
+        order: z.enum(["asc", "desc"]).optional(),
+        cursor: z.number().int().min(0).optional(),
+        limit: z.number().int().min(1).max(BROWSE_MAX_LIMIT).optional(),
+      }),
+    )
+    .handler(async ({ input }) => browseLibrary({ ...input, sourceType: input.libraryId ? undefined : await activeSourceType() })),
+
+  /** Genres present in the library, for the Library page filter. */
+  genres: managerProcedure
+    .input(z.object({ kind: z.enum(["show", "movie"]), libraryId: z.string().optional() }))
+    .handler(async ({ input }) => browseGenres({ ...input, sourceType: input.libraryId ? undefined : await activeSourceType() })),
+
+  /** Show page: full metadata plus one summary row per season (episodes come per season). */
+  show: managerProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .handler(async ({ input }) => {
+      const show = await showDetail(input.id);
+      if (!show) throw new ORPCError("NOT_FOUND", { message: "Show not found" });
+      return show;
+    }),
+
+  /** One season's episodes, in order, a page at a time. */
+  seasonEpisodes: managerProcedure
+    .input(
+      z.object({
+        showId: z.string().min(1),
+        season: z.number().int(),
+        cursor: z.string().max(100).nullish(),
+        limit: z.number().int().min(1).max(SEASON_PAGE_MAX).optional(),
+      }),
+    )
+    .handler(async ({ input }) => seasonEpisodes(input)),
+
+  /** Movie page: full metadata (and the file's resolution/codecs for local files). */
+  movie: managerProcedure
+    .input(z.object({ id: z.string().min(1) }))
+    .handler(async ({ input }) => {
+      const movie = await movieDetail(input.id);
+      if (!movie) throw new ORPCError("NOT_FOUND", { message: "Movie not found" });
+      return movie;
     }),
 
   showsByIds: managerProcedure

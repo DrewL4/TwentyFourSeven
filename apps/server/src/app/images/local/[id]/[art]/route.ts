@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { authorizePlayer } from "@/lib/player-access";
 import { resolveInsideRoot } from "@/lib/local-media/paths";
+import { localImage, snapWidth } from "@/lib/local-media/image-resize";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,9 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
  * Poster or backdrop art found next to a local video (poster.jpg, fanart.jpg, ...).
  * The URL carries only the item id; the file path stays on the server and must
  * sit inside the item's media folder.
+ *
+ * `?w=320` sends a resized WebP copy (see image-resize.ts). Responses carry an
+ * ETag, so a browser that already has the image gets a 304.
  */
 export async function GET(request: NextRequest, context: { params: Promise<{ id: string; art: string }> }) {
   const access = await authorizePlayer(request, { scope: "image", resource: "*" });
@@ -44,11 +48,17 @@ export async function GET(request: NextRequest, context: { params: Promise<{ id:
   try {
     const stat = await fs.stat(filePath);
     if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) throw new Error("not a usable image");
-    const body = await fs.readFile(filePath);
-    return new NextResponse(body, {
+    const width = snapWidth(new URL(request.url).searchParams.get("w"));
+    const cacheControl = access.auth.via === "session" ? "private, max-age=86400" : "public, max-age=86400";
+    const out = await localImage(filePath, type, stat, width);
+    if (request.headers.get("if-none-match") === out.etag) {
+      return new NextResponse(null, { status: 304, headers: { ETag: out.etag, "Cache-Control": cacheControl, Vary: "Cookie" } });
+    }
+    return new NextResponse(new Uint8Array(out.body), {
       headers: {
-        "Content-Type": type,
-        "Cache-Control": access.auth.via === "session" ? "private, max-age=86400" : "public, max-age=86400",
+        "Content-Type": out.type,
+        "Cache-Control": cacheControl,
+        ETag: out.etag,
         "X-Content-Type-Options": "nosniff",
         Vary: "Cookie",
       },

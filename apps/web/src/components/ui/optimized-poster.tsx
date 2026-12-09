@@ -15,6 +15,8 @@ interface OptimizedPosterProps {
   priority?: boolean;
   /** Smaller fallback icon and tighter tile for dense grids (e.g. library browse). */
   compact?: boolean;
+  /** Ask the server for a copy about this wide (px) instead of the full-size artwork. */
+  imageWidth?: number;
 }
 
 export function OptimizedPoster({ 
@@ -25,6 +27,7 @@ export function OptimizedPoster({
   className,
   priority = false,
   compact = false,
+  imageWidth,
 }: OptimizedPosterProps) {
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
@@ -38,7 +41,7 @@ export function OptimizedPoster({
   };
 
   const Icon = getIcon();
-  const src = mediaImageSrc(rawSrc);
+  const src = mediaImageSrc(rawSrc, imageWidth);
 
   // If no src is provided, show fallback immediately
   if (!src) {
