@@ -17,6 +17,13 @@ import { authorizePlayer, linkParamsFor } from "@/lib/player-access";
 import { createBuildOnce } from "@/lib/xmltv-build-once";
 import { channelIconsForGuide, isAbsoluteImageUrl } from "@/lib/xmltv-channel-icons";
 import { schemeOf } from "@/lib/channel-icon-source";
+import {
+  createProgrammeBodies,
+  escapeXml,
+  lengthElement,
+  placeholderProgrammeBody,
+  sizedArtwork,
+} from "@/lib/xmltv-programme";
 
 /** Guides cached by an older build lack the per-client link placeholders; rebuild once per boot. */
 let rebuiltSinceBoot = false;
@@ -34,15 +41,6 @@ const CACHE_DURATION = 5 * 60 * 1000; // 5 minutes
  * Format: yyyyMMddhhmmss +0000 (UTC time with UTC offset)
  * Example: "20240101120000 +0000" = 2024-01-01 12:00:00 UTC
  */
-
-function escapeXml(text: string | number): string {
-  return String(text)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 /**
  * Formats a Date object into XMLTV time format (UTC best practice).
@@ -114,7 +112,10 @@ async function buildGuideFile(): Promise<void> {
   const episodeRows = episodeIds.length
     ? await prisma.mediaEpisode.findMany({
         where: { id: { in: episodeIds } },
-        select: { id: true, showId: true, title: true, summary: true, seasonNumber: true, episodeNumber: true },
+        select: {
+          id: true, showId: true, title: true, summary: true, seasonNumber: true, episodeNumber: true,
+          airDate: true, rating: true, directors: true, writers: true, thumb: true,
+        },
       })
     : [];
   const showIds = [...new Set(episodeRows.map((e) => e.showId))];
@@ -122,7 +123,10 @@ async function buildGuideFile(): Promise<void> {
     (showIds.length
       ? await prisma.mediaShow.findMany({
           where: { id: { in: showIds } },
-          select: { id: true, title: true, poster: true, summary: true, genres: true, actors: true, contentRating: true },
+          select: {
+            id: true, title: true, poster: true, summary: true, genres: true, actors: true, countries: true,
+            contentRating: true, rating: true, year: true,
+          },
         })
       : []
     ).map((show) => [show.id, show]),
@@ -137,7 +141,10 @@ async function buildGuideFile(): Promise<void> {
     (movieIds.length
       ? await prisma.mediaMovie.findMany({
           where: { id: { in: movieIds } },
-          select: { id: true, title: true, poster: true, summary: true, year: true, genres: true, actors: true, directors: true, contentRating: true, duration: true },
+          select: {
+            id: true, title: true, poster: true, summary: true, year: true, originallyAvailableAt: true, genres: true,
+            actors: true, directors: true, writers: true, countries: true, contentRating: true, rating: true, imdbId: true,
+          },
         })
       : []
     ).map((movie) => [movie.id, movie]),
@@ -223,6 +230,17 @@ async function buildGuideFile(): Promise<void> {
 
   const xmlStartTime = performance.now();
 
+  // Programme artwork at guide size; links that would get long fall back to the full-size image
+  // (WatchTower Guide keeps icon links up to 500 characters, and the real address is longer than
+  // the placeholder).
+  const programmeArt = (stored: string): string | null => {
+    if (!isAbsolute(stored)) return null;
+    const full = toPlexProxy(baseUrl, stored);
+    const sized = toPlexProxy(baseUrl, sizedArtwork(stored));
+    return sized.length - baseUrl.length <= 400 ? sized : full;
+  };
+  const bodies = createProgrammeBodies(programmeArt);
+
   for (const program of programs) {
     const programStartTime = new Date(program.startTime);
     const programEndTime = new Date(programStartTime.getTime() + program.duration);
@@ -235,215 +253,15 @@ async function buildGuideFile(): Promise<void> {
     if (catchupInfo?.enabled && program.catchupAvailable) {
       programmeAttrs += ` catchup-id="${escapeXml(program.id)}"`;
     }
-    xmltvParts.push(`  <programme ${programmeAttrs}>`);
-    if (program.episode) {
-      const show = program.episode.show;
-      const episode = program.episode;
-
-      const seasonStr = episode.seasonNumber.toString().padStart(2, '0');
-      const episodeStr = episode.episodeNumber.toString().padStart(2, '0');
-      const episodeNum = `S${seasonStr}E${episodeStr}`;
-      const xmltvNsNum = `${episode.seasonNumber - 1}.${episode.episodeNumber - 1}.`;
-
-      const episodeTitleRaw = episode.title?.trim() || show.title;
-      const title = escapeXml(`${episodeTitleRaw} - ${episodeNum}`);
-      const episodeDesc = episode.summary?.trim() || '';
-
-      // Parse actors more efficiently
-      let actorList: string[] = [];
-      if (show.actors?.trim()) {
-        try {
-          const actors = JSON.parse(show.actors);
-          if (Array.isArray(actors)) {
-            actorList = actors.filter((a: any) => typeof a === 'string' && a.trim());
-          }
-        } catch {
-          actorList = show.actors.split(',').map(a => a.trim()).filter(a => a);
-        }
-      }
-
-      // Build all episode XML parts at once
-      const episodeParts = [
-        `    <title lang="en">${title}</title>`,
-        episodeDesc ? `    <desc lang="en">${escapeXml(episodeDesc)}</desc>` : null,
-        `    <category lang="en">Series</category>`,
-        `    <episode-num system="onscreen">${episodeNum}</episode-num>`,
-        `    <episode-num system="xmltv_ns">${xmltvNsNum}</episode-num>`
-      ].filter(Boolean);
-
-      // Add genres
-      if (show.genres?.trim()) {
-        try {
-          const genres = JSON.parse(show.genres);
-          if (Array.isArray(genres)) {
-            genres.forEach(genre => {
-              episodeParts.push(`    <category lang="en">${escapeXml(genre)}</category>`);
-            });
-          }
-        } catch {
-          const genres = show.genres.split(',').map(g => g.trim()).filter(g => g);
-          genres.forEach(genre => {
-            episodeParts.push(`    <category lang="en">${escapeXml(genre)}</category>`);
-          });
-        }
-      }
-
-      // Add poster if available
-      if (show.poster && isAbsolute(show.poster)) {
-        episodeParts.push(`    <icon src="${escapeXml(toPlexProxy(baseUrl, show.poster))}" />`);
-      }
-
-      // Add credits
-      if (actorList.length > 0) {
-        episodeParts.push('    <credits>');
-        actorList.forEach(actor => {
-          episodeParts.push(`      <actor>${escapeXml(actor)}</actor>`);
-        });
-        episodeParts.push('    </credits>');
-      }
-
-      // Add rating
-      if (show.contentRating) {
-        const ratingSystem = show.contentRating.startsWith('TV-') ? 'VCHIP' : 'MPAA';
-        episodeParts.push(
-          `    <rating system="${ratingSystem}">`,
-          `      <value>${escapeXml(show.contentRating)}</value>`,
-          `    </rating>`
-        );
-      }
-
-      xmltvParts.push(...episodeParts.filter((part): part is string => part !== null));
-
-    } else if (program.movie) {
-      const movie = program.movie;
-
-      // Pre-compute values to reduce repeated operations
-      const title = escapeXml(movie.title);
-      const movieSummary = movie.summary?.trim() || '';
-
-      // Parse actors and directors more efficiently
-      let movieActors: string[] = [];
-      if (movie.actors?.trim()) {
-        try {
-          const actors = JSON.parse(movie.actors);
-          if (Array.isArray(actors)) {
-            movieActors = actors.filter((a: any) => typeof a === 'string' && a.trim());
-          }
-        } catch {
-          movieActors = movie.actors.split(',').map(a => a.trim()).filter(a => a);
-        }
-      }
-
-      let movieDirectors: string[] = [];
-      if (movie.directors?.trim()) {
-        try {
-          const directors = JSON.parse(movie.directors);
-          if (Array.isArray(directors)) {
-            movieDirectors = directors.filter((d: any) => typeof d === 'string' && d.trim());
-          }
-        } catch {
-          movieDirectors = movie.directors.split(',').map(d => d.trim()).filter(d => d);
-        }
-      }
-
-      // Build description lines more efficiently
-      const movieDescLines = [];
-      if (movieSummary) {
-        movieDescLines.push(movieSummary);
-      }
-      if (movieActors.length > 0 || movieDirectors.length > 0) {
-        if (movieDescLines.length > 0) movieDescLines.push('');
-        if (movieActors.length > 0) movieDescLines.push(`Cast: ${movieActors.join(', ')}`);
-        if (movieDirectors.length > 0) movieDescLines.push(`Director: ${movieDirectors.join(', ')}`);
-      }
-
-      // Build all movie XML parts at once
-      const movieParts = [
-        `    <title lang="en">${title}</title>`,
-        movieDescLines.length > 0 ? `    <desc lang="en">${escapeXml(movieDescLines.join('\n'))}</desc>` : null,
-        movie.year ? `    <date>${movie.year}</date>` : null
-      ].filter(Boolean);
-
-      // Add genres
-      if (movie.genres?.trim()) {
-        try {
-          const genres = JSON.parse(movie.genres);
-          if (Array.isArray(genres)) {
-            genres.forEach(genre => {
-              movieParts.push(`    <category lang="en">${escapeXml(genre)}</category>`);
-            });
-          }
-        } catch {
-          const genres = movie.genres.split(',').map(g => g.trim()).filter(g => g);
-          genres.forEach(genre => {
-            movieParts.push(`    <category lang="en">${escapeXml(genre)}</category>`);
-          });
-        }
-      }
-
-      // Add poster if available
-      if (movie.poster && isAbsolute(movie.poster)) {
-        movieParts.push(`    <icon src="${escapeXml(toPlexProxy(baseUrl, movie.poster))}" />`);
-      }
-
-      // Add credits
-      if (movieActors.length > 0 || movieDirectors.length > 0) {
-        movieParts.push('    <credits>');
-        movieActors.forEach(actor => {
-          movieParts.push(`      <actor>${escapeXml(actor)}</actor>`);
-        });
-        movieDirectors.forEach(director => {
-          movieParts.push(`      <director>${escapeXml(director)}</director>`);
-        });
-        movieParts.push('    </credits>');
-      }
-
-      // Add rating
-      if (movie.contentRating) {
-        const ratingSystem = movie.contentRating.startsWith('TV-') ? 'VCHIP' : 'MPAA';
-        movieParts.push(
-          `    <rating system="${ratingSystem}">`,
-          `      <value>${escapeXml(movie.contentRating)}</value>`,
-          `    </rating>`
-        );
-      }
-
-      xmltvParts.push(...movieParts.filter((part): part is string => part !== null));
-
-      // Close the programme element for movies
-    }
-    // Close the if/else if program type block
-    // Add length and status indicators per guidelines
-    const lengthMinutes = Math.round(program.duration / 60000);
-    if (lengthMinutes > 0) {
-      xmltvParts.push(`    <length units="minutes">${lengthMinutes}</length>`);
-    }
-    const currentNow = new Date();
-
-    // Safety check: Ensure programStartTime and programEndTime are Date objects
-    const startTime = programStartTime instanceof Date ? programStartTime : new Date(programStartTime);
-    const endTime = programEndTime instanceof Date ? programEndTime : new Date(programEndTime);
-
-    const isLive = currentNow >= startTime && currentNow < endTime;
-    const isNewSoon = startTime > currentNow && (startTime.getTime() - currentNow.getTime()) <= 24 * 60 * 60 * 1000;
-    if (isLive) {
-      xmltvParts.push('    <live />');
-    } else if (isNewSoon) {
-      xmltvParts.push('    <new />');
-    }
-
-    // Mark past programmes that are still available for catchup
-    const catchupMeta = channelCatchupMap.get(program.channelId);
-    if (catchupMeta?.enabled && program.catchupAvailable && endTime < currentNow) {
-      const windowStart = new Date(currentNow.getTime() - catchupMeta.windowHours * 60 * 60 * 1000);
-      if (endTime > windowStart) {
-        xmltvParts.push(`    <previously-shown start="${formatXmltvTime(startTime)}" />`);
-      }
-    }
-
-    xmltvParts.push('  </programme>');
+    // Everything but the times and <length> depends only on the episode/movie: built once per item.
+    const body = program.episode
+      ? bodies.episode(program.episode.id, program.episode)
+      : program.movie
+        ? bodies.movie(program.movie.id, program.movie)
+        : placeholderProgrammeBody(program.channel.name);
+    xmltvParts.push(`  <programme ${programmeAttrs}>\n${body.head}${lengthElement(program.duration)}${body.tail}  </programme>`);
     if (xmltvParts.length >= 2000) await flush();
-  } // Close the for (const program of programs) loop
+  }
   xmltvParts.push('</tv>');
   await flush();
   });
