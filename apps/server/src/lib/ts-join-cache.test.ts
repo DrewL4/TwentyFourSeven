@@ -131,7 +131,10 @@ describe("hub join primer", () => {
     pool.addViewer(hub, "joiner", joinerPass);
     out.write(frame(5));
     await new Promise((r) => setImmediate(r));
-    const got = joinerPass.read() as Buffer;
+    // Drain every buffered chunk: Node 26's read() can hand back one chunk at a time.
+    const parts: Buffer[] = [];
+    for (let c = joinerPass.read(); c !== null; c = joinerPass.read()) parts.push(c as Buffer);
+    const got = Buffer.concat(parts);
     const tags: number[] = [];
     for (let i = 0; i < got.length; i += 188) tags.push(got[i + 187]);
     assert.equal(((got[1] & 0x1f) << 8) | got[2], 0, "starts with PAT");

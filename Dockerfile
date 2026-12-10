@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 # Multi-stage build for production
-FROM node:22-alpine AS base
+FROM node:26-alpine AS base
 
 # Install dumb-init for proper signal handling
 RUN apk add --no-cache dumb-init
@@ -12,9 +12,8 @@ WORKDIR /app
 FROM base AS deps
 WORKDIR /app
 
-# Install system dependencies and enable corepack
-RUN apk add --no-cache libc6-compat && \
-    corepack enable
+# Install system dependencies (npm ships with Node; corepack is no longer bundled since Node 25)
+RUN apk add --no-cache libc6-compat
 
 # Copy package files (monorepo-aware to maximize Docker cache hits)
 COPY package*.json ./
@@ -27,7 +26,7 @@ COPY apps/server/package*.json ./apps/server/
 # Using npm ci with optimizations for faster installs
 RUN --mount=type=cache,target=/root/.npm \
     --mount=type=cache,target=/root/.cache \
-    npm ci --prefer-offline --no-audit --progress=false --no-fund --parallel=4
+    npm ci --prefer-offline --no-audit --progress=false --no-fund
 
 # npm workspaces sometimes nest packages under each app. Keep the directories
 # present so the builder can copy them even when a later install hoists everything.
@@ -39,9 +38,6 @@ WORKDIR /app
 
 # Copy installed node_modules from deps stage (Turbo monorepo uses root node_modules)
 COPY --from=deps /app/node_modules ./node_modules
-
-# Enable corepack in builder stage too
-RUN corepack enable
 
 # Copy package files for build context
 COPY package*.json ./
@@ -84,7 +80,7 @@ RUN --mount=type=cache,target=/app/apps/server/.next/cache \
 
 # Production stage - Debian 13 (trixie) for its FFmpeg 7.1: bookworm's 5.1 lacks
 # -readrate_initial_burst, so live streams started with no buffer cushion.
-FROM node:22-trixie-slim AS runner
+FROM node:26-trixie-slim AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
