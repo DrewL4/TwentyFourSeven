@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@types/react-window-infinite-loader": "^1.0.9",
-    "cross-env": "^7.0.3",
+    "cross-env": "^10.1.0",
     "dotenv-cli": "^8.0.0",
     "turbo": "^2.11.14"
   },
