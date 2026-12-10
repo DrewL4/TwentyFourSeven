@@ -21,22 +21,22 @@
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
-    "@radix-ui/react-select": "^2.2.5",
-    "@radix-ui/react-tabs": "^1.1.12",
-    "@radix-ui/react-tooltip": "^1.2.7",
+    "@radix-ui/react-select": "^2.4.4",
+    "@radix-ui/react-tabs": "^1.2.4",
+    "@radix-ui/react-tooltip": "^1.4.4",
     "@types/react-window": "^1.8.8",
-    "date-fns": "^4.1.0",
+    "date-fns": "^4.4.0",
     "dotenv": "^16.5.0",
     "react-window": "^1.8.11",
     "react-window-infinite-loader": "^1.0.10",
-    "use-debounce": "^10.0.5",
+    "use-debounce": "^10.1.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/react-window-infinite-loader": "^1.0.9",
     "cross-env": "^7.0.3",
     "dotenv-cli": "^8.0.0",
-    "turbo": "^2.11.13"
+    "turbo": "^2.11.14"
   },
   "packageManager": "npm@10.8.2",
   "overrides": {
