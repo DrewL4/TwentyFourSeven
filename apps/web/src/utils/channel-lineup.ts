@@ -11,6 +11,7 @@ export type LineupItem =
       year: number | null;
       episodeCount: number;
       order: number;
+      shuffle: boolean;
     }
   | {
       type: "movie";
@@ -22,6 +23,7 @@ export type LineupItem =
       year: number | null;
       duration: number | null;
       order: number;
+      shuffle: boolean;
     };
 
 export function buildLineupItems(lineup: ChannelLineup | null | undefined): LineupItem[] {
@@ -37,6 +39,7 @@ export function buildLineupItems(lineup: ChannelLineup | null | undefined): Line
     year: cs.show.year,
     episodeCount: cs.show._count.episodes,
     order: cs.order,
+    shuffle: !!cs.shuffle,
   }));
 
   const movies: LineupItem[] = (lineup.channelMovies ?? []).map((cm) => ({
@@ -49,6 +52,7 @@ export function buildLineupItems(lineup: ChannelLineup | null | undefined): Line
     year: cm.movie.year,
     duration: cm.movie.duration,
     order: cm.order,
+    shuffle: !!cm.shuffle,
   }));
 
   return [...shows, ...movies].sort((a, b) => a.order - b.order);

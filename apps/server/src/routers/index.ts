@@ -292,6 +292,14 @@ export const appRouter = {
         });
       }),
 
+    /** Reorder channels: one transaction, numbers handed out in the new order (same set of numbers). */
+    reorder: managerProcedure
+      .input(z.object({ orderedIds: z.array(z.string()).min(1) }))
+      .handler(async ({ input }) => {
+        const { reorderChannels } = await import("../lib/channel-reorder");
+        return reorderChannels(prisma, input.orderedIds);
+      }),
+
     getLineup: managerProcedure
       .input(z.object({ id: z.string() }))
       .handler(async ({ input }) => {

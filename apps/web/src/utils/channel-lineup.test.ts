@@ -17,6 +17,7 @@ describe("buildLineupItems", () => {
       blockShuffle: false,
       blockShuffleSize: 1,
       autoSortMethod: null,
+      franchiseId: null,
       autoFilterEnabled: false,
       filterGenres: null,
       filterActors: null,
