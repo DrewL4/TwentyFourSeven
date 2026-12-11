@@ -10,6 +10,12 @@ const STREAM_KEY = 'wt:integration';
 const GROUP = 'twentyfourseven_integration';
 const CONSUMER = 'tfs_worker_1';
 
+/**
+ * ioredis 6 defaults to RESP3, which changes the xreadgroup reply shape (a Map
+ * instead of nested arrays). Keep RESP2 so the parsing below stays valid.
+ */
+export const STREAM_REDIS_OPTIONS = { protocol: 2 } as const;
+
 /** ioredis xreadgroup shape: [streamName, [id, fieldPairs][]][] */
 type RedisStreamReadResult = Array<
   [string, Array<[string, string[]]>]
@@ -30,7 +36,7 @@ export async function consumeIntegrationStream(batchSize = 10): Promise<number> 
 
   try {
     const Redis = (await import('ioredis')).default;
-    const client = new Redis(redisUrl);
+    const client = new Redis(redisUrl, STREAM_REDIS_OPTIONS);
     try {
       await client.xgroup('CREATE', STREAM_KEY, GROUP, '0', 'MKSTREAM');
     } catch {
