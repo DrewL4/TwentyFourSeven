@@ -60,5 +60,11 @@
     "socket.io-client": {
       "engine.io-client": "6.6.8"
     }
+  },
+  "allowScripts": {
+    "esbuild": true,
+    "prisma": true,
+    "@prisma/engines": true,
+    "@prisma/client": true
   }
 }
