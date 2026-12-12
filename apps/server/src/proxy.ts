@@ -25,7 +25,7 @@ function corsHeaders(origin: string): Record<string, string> {
   };
 }
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const origin = allowedOrigin(request);
   if (request.method === "OPTIONS") {
     return new NextResponse(null, {

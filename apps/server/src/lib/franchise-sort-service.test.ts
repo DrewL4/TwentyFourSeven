@@ -18,8 +18,8 @@ describe('franchise-sort-service', () => {
 
   it('sorts movies by franchise position', () => {
     const entries = [
-      { position: 0, movieId: null, tmdbId: null, titlePattern: 'iron man (2008)' },
-      { position: 1, movieId: null, tmdbId: null, titlePattern: 'thor (2011)' },
+      { position: 0, movieId: null, tmdbId: null, titlePattern: 'iron man (2008)', label: null },
+      { position: 1, movieId: null, tmdbId: null, titlePattern: 'thor (2011)', label: null },
     ];
     const items = [
       { id: 'a', type: 'movie' as const, title: 'Thor', year: 2011 },
@@ -32,8 +32,8 @@ describe('franchise-sort-service', () => {
 
   it('matches by tmdbId when available', () => {
     const entries = [
-      { position: 0, movieId: null, tmdbId: 1726, titlePattern: null },
-      { position: 1, movieId: null, tmdbId: 10195, titlePattern: null },
+      { position: 0, movieId: null, tmdbId: 1726, titlePattern: null, label: null },
+      { position: 1, movieId: null, tmdbId: 10195, titlePattern: null, label: null },
     ];
     assert.equal(
       resolveFranchisePosition(

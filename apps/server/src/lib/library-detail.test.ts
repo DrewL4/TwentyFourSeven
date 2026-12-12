@@ -115,7 +115,7 @@ test("browse sorts and filters in the database", async () => {
   const byTitle = await lib.browseLibrary({ kind: "show", limit: 3 });
   assert.deepEqual(byTitle.items.map((i) => i.title), ["Big Show", "Show 000", "Show 001"]);
   const big = byTitle.items[0];
-  assert.equal(big.episodeCount, 470);
+  assert.equal("episodeCount" in big ? big.episodeCount : undefined, 470);
   const byYear = await lib.browseLibrary({ kind: "show", sort: "year", limit: 200 });
   const years = byYear.items.map((i) => i.year ?? 0);
   assert.deepEqual(years, [...years].sort((a, b) => b - a));
