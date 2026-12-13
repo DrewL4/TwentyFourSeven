@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
-import { FixedSizeList as List, type ListChildComponentProps } from "react-window";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { List, type RowComponentProps } from "react-window";
 import { ArrowLeft, CalendarDays, Clock, Star, Tv } from "lucide-react";
 import { orpc } from "@/utils/orpc";
 import { HEAVY_QUERY_OPTIONS } from "@/utils/query-options";
@@ -372,18 +372,17 @@ function SeasonEpisodes({ showId, season, total, yearSeasons }: { showId: string
       {virtual ? (
         <div className="rounded-md border border-border/50" data-testid="episode-list-virtual">
           <List
-            height={Math.min(ROW_HEIGHT * 7, ROW_HEIGHT * episodes.length)}
-            width="100%"
-            itemCount={episodes.length}
-            itemSize={ROW_HEIGHT}
-            itemData={{ episodes, onOpen: setOpen }}
+            style={{ height: Math.min(ROW_HEIGHT * 7, ROW_HEIGHT * episodes.length), width: "100%", flexGrow: 0, maxHeight: "none", willChange: "transform" }}
+            defaultHeight={Math.min(ROW_HEIGHT * 7, ROW_HEIGHT * episodes.length)}
+            rowCount={episodes.length}
+            rowHeight={ROW_HEIGHT}
+            rowComponent={VirtualRow}
+            rowProps={{ data: { episodes, onOpen: setOpen } }}
             overscanCount={4}
-            onItemsRendered={({ visibleStopIndex }) => {
-              if (hasNextPage && !isFetchingNextPage && visibleStopIndex >= episodes.length - 10) void fetchNextPage();
+            onRowsRendered={({ stopIndex }) => {
+              if (hasNextPage && !isFetchingNextPage && stopIndex >= episodes.length - 10) void fetchNextPage();
             }}
-          >
-            {VirtualRow}
-          </List>
+          />
         </div>
       ) : (
         <ul className="divide-y divide-border/50 rounded-md border border-border/50" data-testid="episode-list">
@@ -399,14 +398,15 @@ function SeasonEpisodes({ showId, season, total, yearSeasons }: { showId: string
   );
 }
 
-const VirtualRow = memo(function VirtualRow({ index, style, data }: ListChildComponentProps<{ episodes: Episode[]; onOpen: (e: Episode) => void }>) {
+// react-window 2 memoizes row components itself.
+function VirtualRow({ index, style, data }: RowComponentProps<{ data: { episodes: Episode[]; onOpen: (e: Episode) => void } }>) {
   const e = data.episodes[index];
   return (
     <div style={style} className="border-b border-border/50">
       <EpisodeRow episode={e} onOpen={data.onOpen} />
     </div>
   );
-});
+}
 
 function EpisodeThumb({ src, title, className }: { src: string | null; title: string; className?: string }) {
   const [failed, setFailed] = useState(false);

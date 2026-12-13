@@ -2,7 +2,7 @@
 
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DragDropContext, Draggable, Droppable, type DropResult } from "@hello-pangea/dnd";
-import { FixedSizeList, VariableSizeList, type ListChildComponentProps } from "react-window";
+import { List, type ListImperativeAPI, type RowComponentProps } from "react-window";
 import { ArrowUpDown, CheckSquare, ChevronDown, ChevronRight, ListChecks, Plus, Radio, Rewind, Search, Tag, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -96,7 +96,10 @@ function GroupHeader({ row, onToggle, style }: { row: Extract<RailRow<ChannelSum
   );
 }
 
-const RailItem = memo(function RailItem({ index, style, data }: ListChildComponentProps<RowData>) {
+type RowArgs<T> = { index: number; style: CSSProperties; data: T };
+
+// react-window 2 memoizes row components itself; RailItemMemo is for the short (non-virtual) list.
+function RailItem({ index, style, data }: RowArgs<RowData>) {
   const row = data.rows[index];
   if (row.kind === "header") return <GroupHeader row={row} onToggle={data.onToggleGroup} style={style} />;
   return (
@@ -112,20 +115,27 @@ const RailItem = memo(function RailItem({ index, style, data }: ListChildCompone
       style={style}
     />
   );
-});
+}
+const RailItemMemo = memo(RailItem);
 
 type ReorderData = { items: ChannelSummary[]; numbers: number[] };
 
-const ReorderItem = memo(function ReorderItem({ index, style, data }: ListChildComponentProps<ReorderData>) {
+const railRowHeight = (index: number, props: { data: RowData }) =>
+  props.data.rows[index]?.kind === "header" ? HEADER_ROW_HEIGHT : CHANNEL_ROW_HEIGHT;
+
+function ReorderItem({ index, style, data }: RowComponentProps<{ data: ReorderData }>) {
   const channel = data.items[index];
   if (!channel) return null;
+  // react-window 2 positions rows with transform; the drag library owns transform while dragging,
+  // so place the row with top like react-window 1 did.
+  const rowStyle: CSSProperties = { ...style, transform: undefined, top: index * CHANNEL_ROW_HEIGHT };
   return (
     <Draggable draggableId={channel.id} index={index} key={channel.id}>
       {(provided, snapshot) => (
         <ChannelRow
           channel={channel}
           mode="reorder"
-          style={style}
+          style={rowStyle}
           dragRef={provided.innerRef}
           draggableProps={provided.draggableProps as any}
           dragHandleProps={provided.dragHandleProps as any}
@@ -135,7 +145,7 @@ const ReorderItem = memo(function ReorderItem({ index, style, data }: ListChildC
       )}
     </Draggable>
   );
-});
+}
 
 /**
  * The Channels rail (desktop left column, phone list screen): search, filter chips, collapsible
@@ -177,7 +187,7 @@ export const ChannelListRail = forwardRef<ChannelListRailHandle, ChannelListRail
   const [groupValue, setGroupValue] = useState("");
   const [bulkBusy, setBulkBusy] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
-  const listRef = useRef<VariableSizeList>(null);
+  const listRef = useRef<ListImperativeAPI>(null);
   const { ref: listAreaRef, height: listHeight } = useElementHeight<HTMLDivElement>();
 
   useImperativeHandle(ref, () => ({ focusSearch: () => searchRef.current?.focus() }), []);
@@ -209,15 +219,13 @@ export const ChannelListRail = forwardRef<ChannelListRailHandle, ChannelListRail
     onVisibleIdsChange?.(visibleIds);
   }, [visibleIds, onVisibleIdsChange]);
 
-  useEffect(() => {
-    listRef.current?.resetAfterIndex(0, true);
-  }, [rows]);
+  // react-window 2 re-measures row heights whenever rowProps (rows) change; no reset call needed.
 
   // Keep the selected channel in view when it changes (keyboard prev/next, deep link).
   useEffect(() => {
     if (!selectedChannelId || mode !== "browse") return;
     const index = rows.findIndex((r) => r.kind === "channel" && r.channel.id === selectedChannelId);
-    if (index >= 0) listRef.current?.scrollToItem(index, "smart");
+    if (index >= 0) listRef.current?.scrollToRow({ index, align: "smart" });
   }, [selectedChannelId, rows, mode]);
 
   const toggleCheck = useCallback((id: string) => {
@@ -276,6 +284,7 @@ export const ChannelListRail = forwardRef<ChannelListRailHandle, ChannelListRail
   };
 
   const itemSize = (index: number) => (rows[index]?.kind === "header" ? HEADER_ROW_HEIGHT : CHANNEL_ROW_HEIGHT);
+  const listRowProps = useMemo(() => ({ data: rowData }), [rowData]);
 
   const renderBrowseList = () => {
     if (rows.length === 0) {
@@ -290,24 +299,23 @@ export const ChannelListRail = forwardRef<ChannelListRailHandle, ChannelListRail
     }
     if (rows.length > VIRTUALIZE_THRESHOLD) {
       return (
-        <VariableSizeList
-          ref={listRef}
-          height={listHeight}
-          width="100%"
-          itemCount={rows.length}
-          itemSize={itemSize}
-          itemData={rowData}
-          itemKey={(index, data) => data.rows[index].key}
+        <List
+          listRef={listRef}
+          style={{ height: listHeight, width: "100%", flexGrow: 0, maxHeight: "none", willChange: "transform" }}
+          defaultHeight={listHeight}
+          rowCount={rows.length}
+          rowHeight={railRowHeight}
+          rowComponent={RailItem}
+          rowProps={listRowProps}
+          rowKey={(index, props) => props.data.rows[index].key}
           overscanCount={6}
-        >
-          {RailItem}
-        </VariableSizeList>
+        />
       );
     }
     return (
       <div className="h-full overflow-y-auto pb-2">
         {rows.map((row, index) => (
-          <RailItem key={row.key} index={index} style={{ height: itemSize(index) }} data={rowData} />
+          <RailItemMemo key={row.key} index={index} style={{ height: itemSize(index) }} data={rowData} />
         ))}
       </div>
     );
@@ -331,17 +339,16 @@ export const ChannelListRail = forwardRef<ChannelListRailHandle, ChannelListRail
         )}
       >
         {(provided, snapshot) => (
-          <FixedSizeList
-            height={listHeight}
-            width="100%"
-            itemCount={reorderItems.length + (snapshot.isUsingPlaceholder ? 1 : 0)}
-            itemSize={CHANNEL_ROW_HEIGHT}
-            itemData={{ items: reorderItems, numbers }}
-            outerRef={provided.innerRef}
+          <List
+            listRef={(api) => provided.innerRef(api?.element ?? null)}
+            style={{ height: listHeight, width: "100%", flexGrow: 0, maxHeight: "none", willChange: "transform" }}
+            defaultHeight={listHeight}
+            rowCount={reorderItems.length + (snapshot.isUsingPlaceholder ? 1 : 0)}
+            rowHeight={CHANNEL_ROW_HEIGHT}
+            rowComponent={ReorderItem}
+            rowProps={{ data: { items: reorderItems, numbers } }}
             overscanCount={8}
-          >
-            {ReorderItem}
-          </FixedSizeList>
+          />
         )}
       </Droppable>
     </DragDropContext>

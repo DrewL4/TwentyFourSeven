@@ -1,10 +1,10 @@
 "use client";
 
 import { mediaImageSrc } from "@/utils/media-image";
-import { useEffect, useMemo, useState, type HTMLAttributes } from "react";
+import { useEffect, useMemo, useState, type HTMLAttributes, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { DragDropContext, Droppable, Draggable, type DropResult } from "@hello-pangea/dnd";
-import { FixedSizeList as List, type ListChildComponentProps } from "react-window";
+import { List, type RowComponentProps } from "react-window";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -95,18 +95,14 @@ function EpisodeRows({
   if (episodes.length > EPISODE_VIRTUALIZE_THRESHOLD) {
     return (
       <List
-        height={Math.min(320, episodes.length * EPISODE_ROW_HEIGHT)}
-        itemCount={episodes.length}
-        itemSize={EPISODE_ROW_HEIGHT}
-        width="100%"
+        style={{ height: Math.min(320, episodes.length * EPISODE_ROW_HEIGHT), width: "100%", flexGrow: 0, maxHeight: "none", willChange: "transform" }}
+        defaultHeight={Math.min(320, episodes.length * EPISODE_ROW_HEIGHT)}
+        rowCount={episodes.length}
+        rowHeight={EPISODE_ROW_HEIGHT}
+        rowComponent={EpisodeVirtualRow}
+        rowProps={{ episodes, renderRow: renderEpisodeRow }}
         className="border rounded"
-      >
-        {({ index, style }: ListChildComponentProps) => (
-          <div style={style} className="px-1">
-            {renderEpisodeRow(episodes[index], index)}
-          </div>
-        )}
-      </List>
+      />
     );
   }
 
@@ -409,5 +405,18 @@ export function ChannelProgrammingList({
         )}
       </Droppable>
     </DragDropContext>
+  );
+}
+
+function EpisodeVirtualRow({
+  index,
+  style,
+  episodes,
+  renderRow,
+}: RowComponentProps<{ episodes: ChannelShowEpisode[]; renderRow: (episode: ChannelShowEpisode, index: number) => ReactNode }>) {
+  return (
+    <div style={style} className="px-1">
+      {renderRow(episodes[index], index)}
+    </div>
   );
 }

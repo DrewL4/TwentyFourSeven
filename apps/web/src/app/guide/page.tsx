@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tv, Clock, Calendar, Play, Film, RefreshCw, Zap, Settings, ChevronLeft, ChevronRight, Rewind } from "lucide-react";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { FixedSizeList as List, type ListChildComponentProps } from "react-window";
+import { List, type RowComponentProps } from "react-window";
 import {
   GuideDesktopChannelRow,
   type GuideChannel,
@@ -464,7 +464,7 @@ export default function GuidePage() {
     ],
   );
 
-  function VirtualGuideRow({ index, style }: ListChildComponentProps) {
+  function VirtualGuideRow({ index, style }: RowComponentProps) {
     const channel = sortedChannels[index];
     if (!channel) {
       return null;
@@ -871,16 +871,19 @@ export default function GuidePage() {
                     {sortedChannels.length > 0 ? (
                       sortedChannels.length > GUIDE_VIRTUALIZE_THRESHOLD ? (
                         <List
-                          height={Math.min(
-                            720,
-                            sortedChannels.length * GUIDE_ROW_HEIGHT,
-                          )}
-                          itemCount={sortedChannels.length}
-                          itemSize={GUIDE_ROW_HEIGHT}
-                          width="100%"
-                        >
-                          {VirtualGuideRow}
-                        </List>
+                          style={{
+                            height: Math.min(720, sortedChannels.length * GUIDE_ROW_HEIGHT),
+                            width: "100%",
+                            flexGrow: 0,
+                            maxHeight: "none",
+                            willChange: "transform",
+                          }}
+                          defaultHeight={Math.min(720, sortedChannels.length * GUIDE_ROW_HEIGHT)}
+                          rowCount={sortedChannels.length}
+                          rowHeight={GUIDE_ROW_HEIGHT}
+                          rowComponent={VirtualGuideRow}
+                          rowProps={{}}
+                        />
                       ) : (
                         sortedChannels.map((channel) => (
                           <div key={channel.id}>

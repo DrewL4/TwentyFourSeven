@@ -1,7 +1,7 @@
 "use client";
 
 import { mediaImageSrc } from "@/utils/media-image";
-import { FixedSizeList as List, type ListChildComponentProps } from "react-window";
+import { List, type RowComponentProps } from "react-window";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -102,13 +102,13 @@ function VirtualRow({
   index,
   style,
   data,
-}: ListChildComponentProps<{
+}: RowComponentProps<{ data: {
   channels: ChannelSummary[];
   selectedChannelId: string | null;
   onSelect: (id: string) => void;
   onEdit: (channel: ChannelSummary) => void;
   onPrefetch?: (id: string) => void;
-}>) {
+} }>) {
   const channel = data.channels[index];
   return (
     <ChannelRow
@@ -187,15 +187,14 @@ export function ChannelSidebar({
             </div>
           ) : channels.length > VIRTUALIZE_THRESHOLD ? (
             <List
-              height={480}
-              itemCount={channels.length}
-              itemSize={ROW_HEIGHT}
-              width="100%"
-              itemData={listData}
+              style={{ height: 480, width: "100%", maxHeight: "none", willChange: "transform" }}
+              defaultHeight={480}
+              rowCount={channels.length}
+              rowHeight={ROW_HEIGHT}
+              rowComponent={VirtualRow}
+              rowProps={{ data: listData }}
               className="flex-1"
-            >
-              {VirtualRow}
-            </List>
+            />
           ) : (
             <div className="max-h-[min(70vh,520px)] overflow-y-auto space-y-1 p-2">
               {channels.map((channel) => (
