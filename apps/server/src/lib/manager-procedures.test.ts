@@ -18,7 +18,7 @@ let adminAuth: typeof import('./admin-auth');
 const events: any[] = [];
 
 before(async () => {
-  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema', '--skip-generate'], {
+  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema'], {
     cwd: path.resolve(__dirname, '../..'),
     env: process.env,
     stdio: 'ignore',

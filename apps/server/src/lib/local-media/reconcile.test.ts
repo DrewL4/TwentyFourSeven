@@ -4,9 +4,10 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { makeFileMatcher } from "./reconcile";
 
-test("matcher: same path, same file under another root, or a unique name+size", () => {
+// reconcile.ts opens the database on import, so it is imported only after DATABASE_URL below is set.
+test("matcher: same path, same file under another root, or a unique name+size", async () => {
+  const { makeFileMatcher } = await import("./reconcile");
   const match = makeFileMatcher([
     { id: "bbb", relPath: "Big Buck Bunny (2008)/bbb.mp4", size: 100 },
     { id: "cos", relPath: "Cosmos/cosmos.mp4", size: 200 },
@@ -29,7 +30,7 @@ let reconcile: typeof import("./reconcile").reconcileLocalLibraries;
 let buildMovieWhere: typeof import("../library-queries").buildMovieWhere;
 
 before(async () => {
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], {
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], {
     cwd: path.resolve(__dirname, "../../.."),
     env: process.env,
     stdio: "ignore",

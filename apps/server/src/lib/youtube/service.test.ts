@@ -23,7 +23,7 @@ before(async () => {
   writeFileSync(failBin, `#!/bin/sh\necho 'ERROR: Video unavailable' >&2\nexit 2\n`);
   chmodSync(okBin, 0o755);
   chmodSync(failBin, 0o755);
-  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema', '--skip-generate'], {
+  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema'], {
     cwd: path.resolve(__dirname, '../../..'),
     env: process.env,
     stdio: 'ignore',

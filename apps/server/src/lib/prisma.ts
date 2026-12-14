@@ -1,3 +1,4 @@
+import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import { PrismaClient } from "../../prisma/generated/client";
 import { secretFieldsExtension } from "./secret-fields";
 
@@ -11,7 +12,16 @@ const globalForPrisma = globalThis as unknown as {
 // several server bundles (routes, instrumentation), so a module-level `new PrismaClient()` ran once per
 // bundle; keep the instance on globalThis in every environment so all copies share it.
 // `rawPrisma` sees stored values as written (sealed secrets); only the secret migration uses it.
-export const rawPrisma = (globalForPrisma.rawPrisma ??= new PrismaClient());
+// Prisma 7 talks to SQLite through a driver adapter. Prisma 6 stored DateTime columns as unix
+// milliseconds, so keep that format: existing databases read and write exactly as before.
+function createClient(): PrismaClient {
+  const adapter = new PrismaBetterSqlite3(
+    { url: process.env.DATABASE_URL ?? "file:/app/database/production.db" },
+    { timestampFormat: "unixepoch-ms" },
+  );
+  return new PrismaClient({ adapter });
+}
+export const rawPrisma = (globalForPrisma.rawPrisma ??= createClient());
 // Everyone else gets secret columns opened on read and sealed on write (lib/secret-fields.ts).
 // The extension only overrides existing fields, so the client keeps the PrismaClient type.
 export const prisma = (globalForPrisma.prisma ??= rawPrisma.$extends(secretFieldsExtension) as unknown as PrismaClient);

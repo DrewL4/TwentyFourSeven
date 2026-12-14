@@ -33,7 +33,7 @@ let scanner: typeof import("./scanner");
 
 before(async () => {
   makeTree(ytRoot);
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], {
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], {
     cwd: process.cwd(),
     env: process.env,
     stdio: "ignore",

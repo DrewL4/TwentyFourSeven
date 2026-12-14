@@ -13,7 +13,7 @@ let prisma: typeof import("./prisma").prisma;
 let removeOverlappingPrograms: typeof import("./remove-overlapping-programs").removeOverlappingPrograms;
 
 before(async () => {
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], {
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], {
     cwd: path.resolve(__dirname, "../.."),
     env: process.env,
     stdio: "ignore",

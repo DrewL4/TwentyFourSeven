@@ -19,7 +19,7 @@ let resealStoredSecrets: typeof import("./secret-migration").resealStoredSecrets
 let runSecretMigration: typeof import("./secret-migration").runSecretMigration;
 
 before(async () => {
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], {
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], {
     cwd: path.resolve(__dirname, "../.."),
     env: process.env,
     stdio: "ignore",

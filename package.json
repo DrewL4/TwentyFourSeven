@@ -63,6 +63,7 @@
     "esbuild": true,
     "prisma": true,
     "@prisma/engines": true,
-    "@prisma/client": true
+    "@prisma/client": true,
+    "better-sqlite3": true
   }
 }

@@ -16,7 +16,7 @@ let prisma: typeof import('./prisma').prisma;
 let routers: typeof import('../routers/index');
 
 before(async () => {
-  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema', '--skip-generate'], {
+  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema'], {
     cwd: path.resolve(__dirname, '../..'),
     env: process.env,
     stdio: 'ignore',

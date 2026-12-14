@@ -24,7 +24,7 @@ const wtKnown = new Map<number, { status: string; byMe: boolean }>();
 let lookupMode: 'ok' | 'old' | 'down' = 'ok';
 
 before(async () => {
-  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema', '--skip-generate'], {
+  execFileSync('npx', ['prisma', 'db', 'push', '--schema', './prisma/schema'], {
     cwd: path.resolve(__dirname, '../..'),
     env: process.env,
     stdio: 'ignore',

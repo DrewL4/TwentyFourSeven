@@ -13,7 +13,7 @@ let prisma: typeof import("./prisma").prisma;
 let firstProgramPosters: typeof import("./first-program-posters").firstProgramPosters;
 
 before(async () => {
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], {
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], {
     cwd: path.resolve(__dirname, "../.."),
     env: process.env,
     stdio: "ignore",

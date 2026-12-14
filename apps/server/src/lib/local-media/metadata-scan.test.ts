@@ -68,7 +68,7 @@ before(async () => {
   put(path.join(ytRoot, ch, v2, `${v2}.mp4`), null);
   put(path.join(ytRoot, ch, v2, `${v2}.info.json`), JSON.stringify({ id: "LmNoPqRsTuV", title: "Second Video", description: "The second one.", upload_date: "20240301", categories: ["Education"] }));
 
-  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema", "--skip-generate"], { cwd: process.cwd(), env: process.env, stdio: "ignore" });
+  execFileSync("npx", ["prisma", "db", "push", "--schema", "./prisma/schema"], { cwd: process.cwd(), env: process.env, stdio: "ignore" });
   ({ prisma } = await import("../prisma"));
   scanner = await import("./scanner");
   const paths = [moviesRoot, tvRoot, ytRoot].join(",");
