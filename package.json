@@ -34,7 +34,7 @@
   "devDependencies": {
     "cross-env": "^10.1.0",
     "dotenv-cli": "^11.1.0",
-    "turbo": "^2.11.14"
+    "turbo": "^2.11.17"
   },
   "packageManager": "npm@11.21.3",
   "overrides": {
