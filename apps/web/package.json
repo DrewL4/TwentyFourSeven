@@ -19,7 +19,7 @@
     "@radix-ui/react-slot": "^1.5.4",
     "@tanstack/react-form": "^1.33.6",
     "@tanstack/react-query": "^5.108.8",
-    "better-auth": "^1.7.30",
+    "better-auth": "^1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.94.0",
