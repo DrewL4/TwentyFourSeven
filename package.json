@@ -21,9 +21,9 @@
   },
   "dependencies": {
     "@hello-pangea/dnd": "^18.0.1",
-    "@radix-ui/react-select": "^2.5.1",
-    "@radix-ui/react-tabs": "^1.2.6",
-    "@radix-ui/react-tooltip": "^1.5.1",
+    "@radix-ui/react-select": "^2.5.2",
+    "@radix-ui/react-tabs": "^1.2.7",
+    "@radix-ui/react-tooltip": "^1.5.2",
     "date-fns": "^4.4.0",
     "dotenv": "^18.0.10",
     "react-window": "^2.5.7",
