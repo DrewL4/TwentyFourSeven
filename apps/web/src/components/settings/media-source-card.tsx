@@ -175,7 +175,7 @@ export default function MediaSourceCard() {
                   <FolderSearch className="mr-2 h-4 w-4" />
                   Browse
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => scanNow.mutate({})} disabled={scanNow.isPending || local.scanning || local.folders.length === 0}>
+                <Button variant="outline" size="sm" onClick={() => scanNow.mutate()} disabled={scanNow.isPending || local.scanning || local.folders.length === 0}>
                   <RefreshCw className={cn("mr-2 h-4 w-4", (scanNow.isPending || local.scanning) && "animate-spin")} />
                   Scan now
                 </Button>

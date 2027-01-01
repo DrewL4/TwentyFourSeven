@@ -42,7 +42,8 @@ export const queryClient = new QueryClient({
 import { getServerUrl } from "@/utils/server-url";
 
 export const link = new RPCLink({
-  url: `${getServerUrl()}/rpc`,
+  origin: getServerUrl(),
+  url: "/rpc",
   fetch(url, options) {
     return fetch(url, {
       ...options,

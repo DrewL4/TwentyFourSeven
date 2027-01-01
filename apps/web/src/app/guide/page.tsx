@@ -671,7 +671,7 @@ export default function GuidePage() {
         {canManage && (
         <div className="flex items-center gap-2 flex-wrap">
           <Button 
-            onClick={() => maintainProgramsMutation.mutate({})}
+            onClick={() => maintainProgramsMutation.mutate()}
             disabled={maintainProgramsMutation.isPending}
             variant="outline"
             size="sm"

@@ -109,7 +109,7 @@ export default function PlaylistLoginCard({ showHdhr = true, admin = false }: { 
           <LoginBlock key={login.username} login={login} origin={origin} showHdhr={showHdhr} />
         ))}
         {!espg && logins.length > 0 && !data?.custom && (
-          <Button variant="outline" size="sm" onClick={() => reset.mutate({})} disabled={reset.isPending}>
+          <Button variant="outline" size="sm" onClick={() => reset.mutate()} disabled={reset.isPending}>
             Reset to default
           </Button>
         )}
